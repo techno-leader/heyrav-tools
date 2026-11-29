@@ -16,7 +16,7 @@
   .board{overflow:hidden;}
   /* the artboard is laid out at real pixels, then scaled to fit */
   .art{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;display:grid;place-items:center;font-family:var(--sans);font-size:var(--t-ui);}
-  .art.rail{justify-items:start;padding-left:48px;}
+  .art.is-rail{justify-items:start;padding-left:48px;}
   .art.fill{padding-bottom:64px;}
   /* the pointer the walk moves from button to button */
   .cur{position:absolute;left:0;top:0;width:18px;height:18px;z-index:30;pointer-events:none;opacity:0;filter:drop-shadow(0 1px 1px rgba(0,0,0,.25));}
@@ -30,7 +30,7 @@
   .tl-r.soft span{background:var(--ink-3);}
   .tl-r.ghost span{background:var(--line-2);outline:1px solid var(--ink-3);outline-offset:-1px;}
   .tl-ticks{grid-column:2;display:flex;justify-content:space-between;font-family:var(--mono);color:var(--mut);margin-top:2px;}
-  @media (max-width:900px){ .art.rail{padding-left:24px;} .tl{grid-template-columns:72px minmax(0,1fr);} }
+  @media (max-width:900px){ .art.is-rail{padding-left:24px;} .tl{grid-template-columns:72px minmax(0,1fr);} }
 </style>
 </head>
 <body>
@@ -194,11 +194,14 @@ function spring(bounce) {
 const bezOf = S => S.ease === 'custom' ? S.bez : EASES[S.ease] || EASES.inOut;
 const easeOf = (name, S) => name === 'spring' ? spring(S.bounce) : name === 'custom' ? Kit.bezStr(S.bez) : Kit.bezStr(EASES[name] || EASES.inOut);
 
+// auto: above a bar that runs across, beside one that runs down
+const sideOf = S => S.side === 'auto' ? (S.bar === 'rail' ? 'right' : 'top') : S.side;
+
 /* ---------- the CSS the preview runs and the export copies ---------- */
 function css(S, k = 1) {
   const ms = v => Math.round(v * k) + 'ms';
   const E = easeOf(S.ease, S), WE = S.wEase === 'box' ? E : easeOf(S.wEase, S);
-  const vert = S.side === 'left' || S.side === 'right';
+  const vert = /left|right/.test(sideOf(S));
   const bd = `color-mix(in srgb,${S.fg} 22%,${S.bg})`;
   const sh = S.shadow ? `0 ${(2 + S.shadow * .12).toFixed(1)}px ${(6 + S.shadow * .34).toFixed(1)}px rgba(0,0,0,${(S.shadow / 100 * .32).toFixed(2)})` : 'none';
   const move = S.mode === 'morph' ? `translate ${ms(S.dur)} ${E},width ${ms(S.dur)} ${E},height ${ms(S.dur)} ${E}` : S.mode === 'slide' ? `translate ${ms(S.dur)} ${E}` : 'none';
@@ -263,7 +266,7 @@ ${S.out !== 'cut' ? `.tm-old{position:absolute;left:${S.padX + inset}px;top:${S.
 }
 // the options the runtime reads, at a given preview speed
 const rt = (S, k = 1) => ({
-  side: S.side, flip: S.flip, align: S.align, gap: S.gap, arrow: S.arrow ? S.arrowSize : 0, clamp: S.clamp, edge: S.edge, radius: S.radius,
+  side: sideOf(S), flip: S.flip, align: S.align, gap: S.gap, arrow: S.arrow ? S.arrowSize : 0, clamp: S.clamp, edge: S.edge, radius: S.radius,
   mode: S.mode, words: S.wMode, onEnter: S.onEnter, out: S.out, keys: S.keys,
   wait: Math.round(S.wait * k), linger: Math.round(S.linger * k), warm: Math.round(S.warm * k), exit: Math.round(S.exitDur * k),
   outDur: Math.round(S.outDur * k), wDur: Math.round(S.wDur * k), wDelay: Math.round(S.wDelay * k), stagger: Math.round(S.stagger * k),
@@ -273,8 +276,8 @@ const rt = (S, k = 1) => ({
 const ICONS = {"text-t":"<path d=\"M208,56V88a8,8,0,0,1-16,0V64H136V192h24a8,8,0,0,1,0,16H96a8,8,0,0,1,0-16h24V64H64V88a8,8,0,0,1-16,0V56a8,8,0,0,1,8-8H200A8,8,0,0,1,208,56Z\"/>","eraser":"<path d=\"M225,80.4,183.6,39a24,24,0,0,0-33.94,0L31,157.66a24,24,0,0,0,0,33.94l30.06,30.06A8,8,0,0,0,66.74,224H216a8,8,0,0,0,0-16h-84.7L225,114.34A24,24,0,0,0,225,80.4ZM108.68,208H70.05L42.33,180.28a8,8,0,0,1,0-11.31L96,115.31,148.69,168Zm105-105L160,156.69,107.31,104,161,50.34a8,8,0,0,1,11.32,0l41.38,41.38a8,8,0,0,1,0,11.31Z\"/>","plus":"<path d=\"M224,128a8,8,0,0,1-8,8H136v80a8,8,0,0,1-16,0V136H40a8,8,0,0,1,0-16h80V40a8,8,0,0,1,16,0v80h80A8,8,0,0,1,224,128Z\"/>","chat-circle":"<path d=\"M128,24A104,104,0,0,0,36.18,176.88L24.83,210.93a16,16,0,0,0,20.24,20.24l34.05-11.35A104,104,0,1,0,128,24Zm0,192a87.87,87.87,0,0,1-44.06-11.81,8,8,0,0,0-6.54-.67L40,216,52.47,178.6a8,8,0,0,0-.66-6.54A88,88,0,1,1,128,216Z\"/>","cloud-check":"<path d=\"M160,40A88.09,88.09,0,0,0,81.29,88.67,64,64,0,1,0,72,216h88a88,88,0,0,0,0-176Zm0,160H72a48,48,0,0,1,0-96c1.1,0,2.2,0,3.29.11A88,88,0,0,0,72,128a8,8,0,0,0,16,0,72,72,0,1,1,72,72Zm37.66-93.66a8,8,0,0,1,0,11.32l-48,48a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L144,148.69l42.34-42.35A8,8,0,0,1,197.66,106.34Z\"/>","list-checks":"<path d=\"M224,128a8,8,0,0,1-8,8H128a8,8,0,0,1,0-16h88A8,8,0,0,1,224,128ZM128,72h88a8,8,0,0,0,0-16H128a8,8,0,0,0,0,16Zm88,112H128a8,8,0,0,0,0,16h88a8,8,0,0,0,0-16ZM82.34,42.34,56,68.69,45.66,58.34A8,8,0,0,0,34.34,69.66l16,16a8,8,0,0,0,11.32,0l32-32A8,8,0,0,0,82.34,42.34Zm0,64L56,132.69,45.66,122.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Zm0,64L56,196.69,45.66,186.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Z\"/>","copy":"<path d=\"M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z\"/>","git-pull-request":"<path d=\"M104,64A32,32,0,1,0,64,95v66a32,32,0,1,0,16,0V95A32.06,32.06,0,0,0,104,64ZM56,64A16,16,0,1,1,72,80,16,16,0,0,1,56,64ZM88,192a16,16,0,1,1-16-16A16,16,0,0,1,88,192Zm120-31V110.63a23.85,23.85,0,0,0-7-17L163.31,56H192a8,8,0,0,0,0-16H144a8,8,0,0,0-8,8V96a8,8,0,0,0,16,0V67.31L189.66,105a8,8,0,0,1,2.34,5.66V161a32,32,0,1,0,16,0Zm-8,47a16,16,0,1,1,16-16A16,16,0,0,1,200,208Z\"/>","caret-down":"<path d=\"M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z\"/>","magnifying-glass":"<path d=\"M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z\"/>","gear-six":"<path d=\"M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm109.94-52.79a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A112.1,112.1,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.62a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21Zm-15,34.91-28.57,16.25a8,8,0,0,0-3,3c-.58,1-1.19,2.06-1.81,3.06a7.94,7.94,0,0,0-1.22,4.21l-.15,32.25a95.89,95.89,0,0,1-25.37,14.3L134,199.13a8,8,0,0,0-3.91-1h-.19c-1.21,0-2.43,0-3.64,0a8.08,8.08,0,0,0-4.1,1l-28.84,16.1A96,96,0,0,1,67.88,201l-.11-32.2a8,8,0,0,0-1.22-4.22c-.62-1-1.23-2-1.8-3.06a8.09,8.09,0,0,0-3-3.06l-28.6-16.29a90.49,90.49,0,0,1,0-28.26L61.67,97.63a8,8,0,0,0,3-3c.58-1,1.19-2.06,1.81-3.06a7.94,7.94,0,0,0,1.22-4.21l.15-32.25a95.89,95.89,0,0,1,25.37-14.3L122,56.87a8,8,0,0,0,4.1,1c1.21,0,2.43,0,3.64,0a8.08,8.08,0,0,0,4.1-1l28.84-16.1A96,96,0,0,1,188.12,55l.11,32.2a8,8,0,0,0,1.22,4.22c.62,1,1.23,2,1.8,3.06a8.09,8.09,0,0,0,3,3.06l28.6,16.29A90.49,90.49,0,0,1,222.9,142.12Z\"/>","share-network":"<path d=\"M176,160a39.89,39.89,0,0,0-28.62,12.09l-46.1-29.63a39.8,39.8,0,0,0,0-28.92l46.1-29.63a40,40,0,1,0-8.66-13.45l-46.1,29.63a40,40,0,1,0,0,55.82l46.1,29.63A40,40,0,1,0,176,160Zm0-128a24,24,0,1,1-24,24A24,24,0,0,1,176,32ZM64,152a24,24,0,1,1,24-24A24,24,0,0,1,64,152Zm112,72a24,24,0,1,1,24-24A24,24,0,0,1,176,224Z\"/>","link-simple":"<path d=\"M165.66,90.34a8,8,0,0,1,0,11.32l-64,64a8,8,0,0,1-11.32-11.32l64-64A8,8,0,0,1,165.66,90.34ZM215.6,40.4a56,56,0,0,0-79.2,0L106.34,70.45a8,8,0,0,0,11.32,11.32l30.06-30a40,40,0,0,1,56.57,56.56l-30.07,30.06a8,8,0,0,0,11.31,11.32L215.6,119.6a56,56,0,0,0,0-79.2ZM138.34,174.22l-30.06,30.06a40,40,0,1,1-56.56-56.57l30.05-30.05a8,8,0,0,0-11.32-11.32L40.4,136.4a56,56,0,0,0,79.2,79.2l30.06-30.07a8,8,0,0,0-11.32-11.31Z\"/>","eye":"<path d=\"M247.31,124.76c-.35-.79-8.82-19.58-27.65-38.41C194.57,61.26,162.88,48,128,48S61.43,61.26,36.34,86.35C17.51,105.18,9,124,8.69,124.76a8,8,0,0,0,0,6.5c.35.79,8.82,19.57,27.65,38.4C61.43,194.74,93.12,208,128,208s66.57-13.26,91.66-38.34c18.83-18.83,27.3-37.61,27.65-38.4A8,8,0,0,0,247.31,124.76ZM128,192c-30.78,0-57.67-11.19-79.93-33.25A133.47,133.47,0,0,1,25,128,133.33,133.33,0,0,1,48.07,97.25C70.33,75.19,97.22,64,128,64s57.67,11.19,79.93,33.25A133.46,133.46,0,0,1,231.05,128C223.84,141.46,192.43,192,128,192Zm0-112a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Z\"/>","trash":"<path d=\"M216,48H176V40a24,24,0,0,0-24-24H104A24,24,0,0,0,80,40v8H40a8,8,0,0,0,0,16h8V208a16,16,0,0,0,16,16H192a16,16,0,0,0,16-16V64h8a8,8,0,0,0,0-16ZM96,40a8,8,0,0,1,8-8h48a8,8,0,0,1,8,8v8H96Zm96,168H64V64H192ZM112,104v64a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Zm48,0v64a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Z\"/>","download-simple":"<path d=\"M224,144v64a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V144a8,8,0,0,1,16,0v56H208V144a8,8,0,0,1,16,0Zm-101.66,5.66a8,8,0,0,0,11.32,0l40-40a8,8,0,0,0-11.32-11.32L136,124.69V32a8,8,0,0,0-16,0v92.69L93.66,98.34a8,8,0,0,0-11.32,11.32Z\"/>","moon":"<path d=\"M233.54,142.23a8,8,0,0,0-8-2,88.08,88.08,0,0,1-109.8-109.8,8,8,0,0,0-10-10,104.84,104.84,0,0,0-52.91,37A104,104,0,0,0,136,224a103.09,103.09,0,0,0,62.52-20.88,104.84,104.84,0,0,0,37-52.91A8,8,0,0,0,233.54,142.23ZM188.9,190.34A88,88,0,0,1,65.66,67.11a89,89,0,0,1,31.4-26A106,106,0,0,0,96,56,104.11,104.11,0,0,0,200,160a106,106,0,0,0,14.92-1.06A89,89,0,0,1,188.9,190.34Z\"/>","pencil-simple":"<path d=\"M227.31,73.37,182.63,28.68a16,16,0,0,0-22.63,0L36.69,152A15.86,15.86,0,0,0,32,163.31V208a16,16,0,0,0,16,16H92.69A15.86,15.86,0,0,0,104,219.31L227.31,96a16,16,0,0,0,0-22.63ZM92.69,208H48V163.31l88-88L180.69,120ZM192,108.68,147.31,64l24-24L216,84.68Z\"/>"};
 const ORDER = ['text-t', 'eraser', 'plus', 'chat-circle', 'cloud-check', 'list-checks', 'copy', 'git-pull-request', 'caret-down', 'magnifying-glass', 'gear-six', 'share-network', 'link-simple', 'eye', 'trash', 'download-simple', 'moon', 'pencil-simple'];
 const SCENES = {
-  light: { bg: '#f5f5f5', bar: '#ffffff', line: '#e7e7e7', icon: '#4a4a4a', ink: '#161616', hover: '#f5f5f5' },
-  dark: { bg: '#0e0e0e', bar: '#1a1a1a', line: '#2c2c2c', icon: '#a8a8a8', ink: '#f2f2f2', hover: '#262626' },
+  light: { bg: '#f5f5f5', bar: '#ffffff', line: '#e7e7e7', icon: '#4a4a4a', ink: '#161616', hover: '#f5f5f5', tile: '#f5f5f5', tileHover: '#ececec' },
+  dark: { bg: '#0e0e0e', bar: '#1a1a1a', line: '#2c2c2c', icon: '#a8a8a8', ink: '#f2f2f2', hover: '#262626', tile: '#242424', tileHover: '#303030' },
 };
 const attr = s => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 // one label per line - "label | key" - and --- for a divider
@@ -282,20 +285,26 @@ const items = S => S.labels.split('\n').map(l => l.trim()).filter(Boolean)
   .map(l => l === '---' ? { sep: true } : (([a, b = '']) => ({ label: a.trim(), key: b.trim() }))(l.split('|')));
 function barHTML(S) {
   let n = 0;
-  return `<div class="tm-bar ${S.bar}" role="toolbar" aria-label="Tools">\n` + items(S).map(it => it.sep ? '  <span class="sep"></span>'
+  return `<div class="tm-bar${S.bar === 'pill' ? '' : ' tm-' + S.bar}" role="toolbar" aria-label="Tools"${S.bar === 'rail' ? ' aria-orientation="vertical"' : ''}>\n` + items(S).map(it => it.sep ? '  <span class="sep"></span>'
     : `  <button type="button" aria-label="${attr(it.label)}" data-tip="${attr(it.label)}"${it.key ? ` data-key="${attr(it.key)}"` : ''}><svg viewBox="0 0 256 256" aria-hidden="true">${ICONS[ORDER[n++ % ORDER.length]]}</svg></button>`).join('\n') + '\n</div>';
 }
 function barCss(S, btn = S.btn) {
   const c = SCENES[S.scene], ic = Math.round(S.icon * btn / S.btn), r = Math.round(btn * .36);
-  return `.tm-bar{display:inline-flex;align-items:center;gap:${S.bar === 'dock' ? 10 : 4}px;padding:4px;background:${c.bar};border:1px solid ${c.line};border-radius:${r + 4}px;box-shadow:0 18px 40px -22px rgba(0,0,0,.28);color:${c.icon};}
+  const dock = S.bar === 'dock' ? `
+/* the dock: a frosted shelf of tiles, the way a launcher holds its apps */
+.tm-bar.tm-dock{gap:8px;padding:8px;border-radius:${Math.round((btn + 8) * .28) + 8}px;background:color-mix(in srgb,${c.bar} 78%,transparent);-webkit-backdrop-filter:blur(16px) saturate(1.4);backdrop-filter:blur(16px) saturate(1.4);color:${c.ink};}
+.tm-bar.tm-dock button{width:${btn + 8}px;height:${btn + 8}px;border-radius:${Math.round((btn + 8) * .28)}px;background:${c.tile};box-shadow:inset 0 0 0 1px ${c.line};}
+@media (hover:hover){.tm-bar.tm-dock button:hover{background:${c.tileHover};}}
+.tm-bar.tm-dock svg{width:${Math.round(ic * 1.2)}px;height:${Math.round(ic * 1.2)}px;}
+.tm-bar.tm-dock .sep{margin:${Math.round(btn * .2)}px 2px;}` : '';
+  return `.tm-bar{display:inline-flex;align-items:center;gap:4px;padding:4px;background:${c.bar};border:1px solid ${c.line};border-radius:${r + 4}px;box-shadow:0 18px 40px -22px rgba(0,0,0,.28);color:${c.icon};}
 .tm-bar button{width:${btn}px;height:${btn}px;display:grid;place-items:center;padding:0;border:0;background:none;color:inherit;border-radius:${r}px;cursor:pointer;}
 @media (hover:hover){.tm-bar button:hover{background:${c.hover};color:${c.ink};}}
 .tm-bar button:focus-visible{outline:2px solid ${c.ink};outline-offset:-2px;}
 .tm-bar svg{width:${ic}px;height:${ic}px;fill:currentColor;}
 .tm-bar .sep{width:1px;align-self:stretch;margin:${Math.round(btn * .18)}px 2px;background:${c.line};}
-.tm-bar.rail{flex-direction:column;}
-.tm-bar.rail .sep{width:auto;height:1px;margin:2px ${Math.round(btn * .18)}px;}
-.tm-bar.dock{background:none;border-color:transparent;box-shadow:none;}`;
+.tm-bar.tm-rail{flex-direction:column;}
+.tm-bar.tm-rail .sep{width:auto;height:1px;margin:2px ${Math.round(btn * .18)}px;}${dock}`;
 }
 
 /* ---------- stage ---------- */
@@ -312,7 +321,7 @@ function render(S) {
   let btn = S.btn;
   if (key !== built) {
     built = key;
-    art.className = 'art' + (S.bar === 'rail' ? ' rail' : '') + (S.size === 'fill' ? ' fill' : '');
+    art.className = 'art' + (S.bar === 'rail' ? ' is-rail' : '') + (S.size === 'fill' ? ' fill' : '');
     art.style.background = SCENES[S.scene].bg;
     art.innerHTML = barHTML(S) + CURSOR;
     styleEl.textContent = css(S, k).replace(/@media \(prefers-reduced-motion[^\n]*/, '') + barCss(S);
@@ -411,7 +420,8 @@ const T = Kit.tool({
     Scramble: { wMode: 'scramble', stagger: 16, wDur: 260, weight: 500, track: 2, keyStyle: 'fill' },
     Glass: { bg: '#ffffff', fg: '#161616', border: true, shadow: 60, radius: 12, padX: 12, padY: 8, arrow: true, arrowSize: 6, gap: 6 },
     Classic: { mode: 'crossfade', wMode: 'none', wait: 600, linger: 0, enterDur: 150, exitDur: 100, arrow: true, enterShift: 4 },
-    Rail: { bar: 'rail', side: 'right', arrow: true, ease: 'heyrav', dur: 280 },
+    Rail: { bar: 'rail', arrow: true, ease: 'heyrav', dur: 280 },
+    Dock: { bar: 'dock', btn: 48, icon: 22, radius: 10, padX: 12, padY: 7, font: 13, gap: 10, ease: 'heyrav', dur: 280, enterScale: 92, enterShift: 4, wBlur: 3 },
   },
   onRandom: S => {
     const pairs = [['#161616', '#ffffff'], ['#ffffff', '#161616'], ['#4a4a4a', '#ffffff'], ['#f5f5f5', '#161616']];
@@ -431,7 +441,8 @@ const T = Kit.tool({
       { k: 'icon', type: 'range', label: 'icon size', min: 12, max: 32, value: 20, unit: 'px', adv: true, rand: false },
     ]},
     { name: 'place', controls: [
-      { k: 'side', type: 'seg', label: 'side', value: 'top', rand: false, options: [['top', 'top'], ['bottom', 'bottom'], ['left', 'left'], ['right', 'right']] },
+      { k: 'side', type: 'seg', label: 'side', value: 'auto', rand: false, options: [['auto', 'auto'], ['top', 'top'], ['bottom', 'bottom'], ['left', 'left'], ['right', 'right']],
+        help: 'Auto puts the tip above a bar that runs across and beside a rail.' },
       { k: 'align', type: 'seg', label: 'align to the button', value: 'centre', options: [['start', 'start'], ['centre', 'centre'], ['end', 'end']] },
       { k: 'gap', type: 'range', label: 'gap', min: 0, max: 24, value: 8, unit: 'px', rand: [4, 12] },
       { k: 'arrow', type: 'toggle', label: 'arrow', value: false },
