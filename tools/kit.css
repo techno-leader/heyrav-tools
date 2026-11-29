@@ -224,6 +224,8 @@ body:has(> .tool){overflow:hidden;}
 @media (hover:hover) and (pointer:fine){.dock button.primary:hover{background:var(--ink-hover);}}
 .dock .div{width:1px;height:20px;background:var(--line);margin:0 4px;}
 .dock kbd{font-family:var(--mono);font-size:var(--t-label);opacity:.55;}
+/* the speed reads 1X to .25X: a fixed width, so the pill never shifts under a pointer clicking through it */
+.dock button.spd span{display:inline-block;min-width:2.6em;text-align:center;font-variant-numeric:tabular-nums;}
 .icon{width:1em;height:1em;fill:currentColor;flex:none;}
 
 .toast{
