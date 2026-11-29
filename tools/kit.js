@@ -25,6 +25,7 @@ const Kit = (() => {
     redo: '<svg viewBox="0 0 256 256" class="icon"><path d="M88,96H204.69L170.34,130.34a8,8,0,0,0,11.32,11.32l48-48a8,8,0,0,0,0-11.32l-48-48a8,8,0,0,0-11.32,11.32L204.69,80H88a64,64,0,0,0,0,128h88a8,8,0,0,0,0-16H88a48,48,0,0,1,0-96Z"/></svg>',
     shuffle: '<svg viewBox="0 0 256 256" class="icon"><path d="M237.66,178.34a8,8,0,0,1,0,11.32l-24,24a8,8,0,0,1-11.32-11.32L212.69,192H200.94a72.12,72.12,0,0,1-58.59-30.15l-41.72-58.4A56.1,56.1,0,0,0,55.06,80H32a8,8,0,0,1,0-16H55.06a72.12,72.12,0,0,1,58.59,30.15l41.72,58.4A56.1,56.1,0,0,0,200.94,176h11.75l-10.35-10.34a8,8,0,0,1,11.32-11.32ZM143,107a8,8,0,0,0,11.16-1.86l1.2-1.67A56.1,56.1,0,0,1,200.94,80h11.75L202.34,90.34a8,8,0,0,0,11.32,11.32l24-24a8,8,0,0,0,0-11.32l-24-24a8,8,0,0,0-11.32,11.32L212.69,64H200.94a72.12,72.12,0,0,0-58.59,30.15l-1.2,1.67A8,8,0,0,0,143,107Zm-30,42a8,8,0,0,0-11.16,1.86l-1.2,1.67A56.1,56.1,0,0,1,55.06,176H32a8,8,0,0,0,0,16H55.06a72.12,72.12,0,0,0,58.59-30.15l1.2-1.67A8,8,0,0,0,113,149Z"/></svg>',
     play: '<svg viewBox="0 0 256 256" class="icon"><path d="M232.4,114.49,88.32,26.35a16,16,0,0,0-16.2-.3A15.86,15.86,0,0,0,64,39.87V216.13A15.94,15.94,0,0,0,80,232a16.07,16.07,0,0,0,8.36-2.35L232.4,141.51a15.81,15.81,0,0,0,0-27ZM80,215.94V40l143.83,88Z"/></svg>',
+    timeline: '<svg viewBox="0 0 256 256" class="icon"><rect x="32" y="56" width="120" height="16" rx="8"/><rect x="80" y="120" width="144" height="16" rx="8"/><rect x="56" y="184" width="96" height="16" rx="8"/></svg>',
     pause: '<svg viewBox="0 0 256 256" class="icon"><path d="M200,32H160a16,16,0,0,0-16,16V208a16,16,0,0,0,16,16h40a16,16,0,0,0,16-16V48A16,16,0,0,0,200,32Zm0,176H160V48h40ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Zm0,176H56V48H96Z"/></svg>',
   };
 
@@ -58,6 +59,10 @@ const Kit = (() => {
   function tool(cfg) {
     const ctrls = [];
     cfg.groups.forEach(g => g.controls.forEach(c => { c.group = g.name; ctrls.push(c); }));
+    /* autoplay is the one preview switch, first in the rail: a tool's own key
+       (cfg.autoplay = { k, value, help }) or, for a canvas that animates, its clock */
+    if (cfg.autoplay) ctrls.push(Object.assign({ type: 'toggle', label: 'autoplay', value: true, rand: false, keep: true, top: true, group: 'top',
+      help: 'Plays on its own. Space pauses and plays.' }, cfg.autoplay));
     const defaults = {};
     ctrls.forEach(c => { if (c.k && c.type !== 'button' && c.type !== 'buttons' && c.type !== 'note') defaults[c.k] = c.value; });
 
@@ -78,6 +83,8 @@ const Kit = (() => {
         h('a', { href: '../' }, 'library'), h('span', { class: 'sep' }, '/'), h('b', {}, cfg.title)),
       h('p', { class: 'lede' }, cfg.lede || '')
     );
+    const topBox = h('div', { class: 'top-ctl' });
+    rail.append(topBox);
     if (cfg.presets) {
       const box = h('div', { class: 'presets', role: 'group', 'aria-label': 'Presets' });
       Object.keys(cfg.presets).forEach(name => box.append(h('button', {
@@ -113,6 +120,14 @@ const Kit = (() => {
       g.controls.forEach(c => { const r = row(c); rows.set(c, r); body.append(r); });
       rail.append(sec);
     });
+    ctrls.filter(c => c.top).forEach(c => { const r = row(c); rows.set(c, r); topBox.append(r); });
+    let clockTgl = null;
+    if (!cfg.autoplay && !cfg.static) {
+      clockTgl = h('input', { id: 'c-autoplay', type: 'checkbox', onchange: e => e.target.checked ? clock.start() : clock.stop() });
+      topBox.append(h('div', { class: 'row' }, h('label', { class: 'tgl', for: 'c-autoplay' }, 'autoplay', clockTgl, h('span', { class: 'sw' })),
+        h('p', { class: 'help' }, 'Plays on its own. Space pauses and plays.')));
+    }
+    if (!topBox.children.length) topBox.remove();
 
     function row(c) {
       const id = 'c-' + (c.k || Math.random().toString(36).slice(2));
@@ -287,17 +302,45 @@ const Kit = (() => {
     const backdrop = h('img', { class: 'backdrop', alt: '', hidden: true });
     board.append(backdrop, canvas, tag);
     wrap.append(board);
-    const playB = h('button', { type: 'button', 'aria-label': 'play or pause', onclick: () => clock.toggle() });
     const undoBtn = h('button', { type: 'button', 'aria-label': 'undo', html: ICON.undo + '<span>Undo</span>', onclick: api.undo });
     const redoBtn = h('button', { type: 'button', 'aria-label': 'redo', html: ICON.redo + '<span>Redo</span>', onclick: api.redo });
     const randB = h('button', { type: 'button', class: 'primary', html: ICON.shuffle + '<span>Random</span><kbd>R</kbd>', onclick: randomise });
     // speed: cycles 1X > .5X > .25X > .1X; S toggles 1X and the last slow speed
-    const speedB = h('button', { type: 'button', 'aria-label': 'animation speed', html: '<span>1X</span><kbd>S</kbd>', onclick: () => setSpeed(SPEEDS[(SPEEDS.indexOf(clock.rate) + 1) % SPEEDS.length]) });
-    const dock = h('div', { class: 'dock' }, undoBtn, redoBtn, h('span', { class: 'div' }), playB, speedB, h('span', { class: 'div' }), randB);
+    const speedB = h('button', { type: 'button', class: 'spd', 'aria-label': 'animation speed', html: '<span>1X</span><kbd>S</kbd>', onclick: () => setSpeed(SPEEDS[(SPEEDS.indexOf(clock.rate) + 1) % SPEEDS.length]) });
+    const dockRow = h('div', { class: 'dock-row' }, undoBtn, redoBtn, h('span', { class: 'div' }), speedB, h('span', { class: 'div' }), randB);
+    const dock = h('div', { class: 'dock' }, dockRow);
     // a tool that already rescales its own preview names that param in cfg.previewSpeed (Stagger)
     const ownSpeed = cfg.previewSpeed && cfg.previewSpeed in S ? cfg.previewSpeed : null;
-    if (cfg.static) { playB.remove(); if (!ownSpeed) speedB.remove(); }
+    if (cfg.static && !ownSpeed) { speedB.nextSibling.remove(); speedB.remove(); }
     stage.append(wrap, dock);
+
+    /* a panel that folds out of the dock (a timeline, a readout): the pill grows
+       into a card above its own buttons and folds back down - T, or its button */
+    let panelT = null;
+    api.panel = (el, { label = 'Timeline', key = 't' } = {}) => {
+      const panel = h('div', { class: 'dock-panel', id: 'dock-panel' }, h('div', { class: 'dock-panel-in' }, el));
+      const btn = h('button', { type: 'button', class: 'pnl', 'aria-expanded': 'false', 'aria-controls': 'dock-panel', 'aria-label': label,
+        html: ICON.timeline + `<span>${label}</span><kbd>${key.toUpperCase()}</kbd>` });
+      dock.prepend(panel); dockRow.prepend(btn, h('span', { class: 'div' }));
+      let tw = 0;
+      const target = () => Math.max(dockRow.offsetWidth + 10, Math.min(760, wrap.clientWidth - 32));
+      function toggle(open = !dock.classList.contains('open'), quiet) {
+        clearTimeout(tw);
+        const w0 = dock.offsetWidth;
+        dock.classList.toggle('open', open); btn.setAttribute('aria-expanded', String(open)); btn.classList.toggle('on', open);
+        dock.style.width = '';
+        const w1 = open ? target() : dock.offsetWidth;
+        if (quiet || reduced) dock.style.width = open ? w1 + 'px' : '';
+        else { dock.style.width = w0 + 'px'; void dock.offsetWidth; dock.style.width = w1 + 'px'; if (!open) tw = setTimeout(() => { dock.style.width = ''; }, 420); }
+        if (!quiet) try { localStorage.setItem('kit-panel', open ? '1' : '0'); } catch {}
+      }
+      btn.addEventListener('click', () => toggle());
+      new ResizeObserver(() => { if (dock.classList.contains('open')) dock.style.width = target() + 'px'; }).observe(wrap);
+      panelT = () => toggle();
+      let was = false; try { was = localStorage.getItem('kit-panel') === '1'; } catch {}
+      if (was) requestAnimationFrame(() => toggle(true, true));
+      return { toggle, el: panel };
+    };
 
     const ctx = canvas.getContext('2d');
     const view = { W: 0, H: 0, scale: 1, dpr: 1 };
@@ -343,7 +386,7 @@ const Kit = (() => {
       stop() { this.on = false; cancelAnimationFrame(this.raf); syncPlay(); },
       toggle() { this.on ? this.stop() : this.start(); },
     };
-    function syncPlay() { playB.innerHTML = (clock.on ? ICON.pause + '<span>Pause</span>' : ICON.play + '<span>Play</span>') + '<kbd>␣</kbd>'; }
+    function syncPlay() { if (clockTgl) clockTgl.checked = clock.on; }
     const SPEEDS = [1, .5, .25, .1];
     let slowRate = .25;
     // With cfg.previewSpeed the dock drives that param; otherwise CSS / Web
@@ -407,7 +450,11 @@ const Kit = (() => {
       if ((e.metaKey || e.ctrlKey) && k === 'z') { e.preventDefault(); e.shiftKey ? api.redo() : api.undo(); }
       else if (e.metaKey || e.ctrlKey || e.altKey) return;
       else if (k === 'r') randomise();
-      else if (k === ' ' && !cfg.static) { e.preventDefault(); clock.toggle(); }
+      else if (k === ' ' && !/^(BUTTON|A)$/.test(e.target.tagName)) {
+        if (cfg.autoplay) { e.preventDefault(); const a = cfg.autoplay.k; set(a, !S[a]); commit(a); }
+        else if (!cfg.static) { e.preventDefault(); clock.toggle(); }
+      }
+      else if (k === 't' && panelT) panelT();
       else if (k === 's' && (!cfg.static || ownSpeed) && !e.repeat) setSpeed(clock.rate === 1 ? slowRate : 1);
       else if (k === 'z') e.shiftKey ? api.redo() : api.undo();
     });
@@ -461,5 +508,35 @@ const Kit = (() => {
   // tiny deterministic PRNG so a seed reproduces a composition
   function rng(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) / 4294967296); }; }
 
-  return { tool, h, $, toast, copy, download, loadImage, inkField, ease, clamp, rng, reduced, ICON };
+  /* ---------- easing curve: a cubic-bezier with two draggable handles ----------
+     get(S) returns [x1,y1,x2,y2]; put(b) receives the dragged curve on every move.
+     The returned element redraws with el._draw(S) (a custom control's sync). */
+  const bezStr = b => `cubic-bezier(${b.map(v => +(+v).toFixed(3)).join(',')})`;
+  function bezier(api, { get, put }) {
+    const W = 260, H = 180, P = 22, sy = H - 2 * P;
+    const box = h('div');
+    box.innerHTML = `<svg class="bz" viewBox="0 0 ${W} ${H}" aria-label="easing curve - drag the two handles">
+      <line class="grid" x1="${P}" y1="${H - P}" x2="${W - P}" y2="${H - P}"/><line class="grid" x1="${P}" y1="${P}" x2="${W - P}" y2="${P}"/>
+      <line class="grid" x1="${P}" y1="${P}" x2="${P}" y2="${H - P}"/><line class="grid" x1="${W - P}" y1="${P}" x2="${W - P}" y2="${H - P}"/>
+      <line class="arm a1"/><line class="arm a2"/><path class="curve"/>
+      <circle class="hit k1" r="22"/><circle class="hit k2" r="22"/><circle class="h h1" r="6"/><circle class="h h2" r="6"/></svg><span class="bz-v"></span>`;
+    const svg = box.querySelector('svg'), X = v => P + v * (W - 2 * P), Y = v => H - P - v * sy;
+    let drag = 0;
+    const toVal = e => { const r = svg.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width * W, y = (e.clientY - r.top) / r.height * H;
+      return [clamp((x - P) / (W - 2 * P)), +(((H - P - y) / sy)).toFixed(3)]; };
+    svg.addEventListener('pointerdown', e => { const c = e.target.classList; if (c.contains('k1') || c.contains('h1')) drag = 1; else if (c.contains('k2') || c.contains('h2')) drag = 2; if (drag) svg.setPointerCapture(e.pointerId); });
+    svg.addEventListener('pointermove', e => { if (!drag) return; const [x, y] = toVal(e); const b = [...get(api.S)];
+      b[(drag - 1) * 2] = +x.toFixed(3); b[(drag - 1) * 2 + 1] = Math.max(-.6, Math.min(1.6, y)); put(b); });
+    svg.addEventListener('pointerup', () => { if (drag) { drag = 0; api.commit('bez'); } });
+    box._draw = S => { const b = get(S);
+      const [x1, y1, x2, y2] = [X(b[0]), Y(b[1]), X(b[2]), Y(b[3])];
+      svg.querySelector('.curve').setAttribute('d', `M${X(0)} ${Y(0)}C${x1} ${y1} ${x2} ${y2} ${X(1)} ${Y(1)}`);
+      const set = (q, a) => Object.entries(a).forEach(([k, v]) => svg.querySelector(q).setAttribute(k, v));
+      set('.a1', { x1: X(0), y1: Y(0), x2: x1, y2: y1 }); set('.a2', { x1: X(1), y1: Y(1), x2: x2, y2: y2 });
+      set('.h1', { cx: x1, cy: y1 }); set('.h2', { cx: x2, cy: y2 }); set('.k1', { cx: x1, cy: y1 }); set('.k2', { cx: x2, cy: y2 });
+      box.querySelector('.bz-v').textContent = bezStr(b); };
+    return box;
+  }
+
+  return { tool, h, $, toast, copy, download, loadImage, inkField, ease, clamp, rng, reduced, ICON, bezier, bezStr };
 })();

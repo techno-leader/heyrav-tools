@@ -10,14 +10,14 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400..600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="kit.css?v=b7e2e0c138">
+<link rel="stylesheet" href="kit.css?v=63e5b73af1">
 </head>
 <body>
 <div class="tool">
   <aside class="rail" aria-label="Controls"></aside>
   <main class="stage"></main>
 </div>
-<script src="kit.js?v=96f7f68aa7"></script>
+<script src="kit.js?v=3726093f22"></script>
 <script src="brand.js?v=ddf02ded95"></script>
 <script>
 /* Grid Pens - the closing grid's tiles as a stage, and pens that draw the
@@ -241,6 +241,7 @@ function svgOut(W, H, t, S, animated) {
 let backdropURL = null;
 const T = Kit.tool({
   title: 'Grid Pens', slug: 'heyrav-grid-pens',
+  autoplay: { k:'loop', help:'Pens keep drawing new shapes. Off, they finish what they are drawing and stop. Space pauses.' },
   lede: 'Pens trace the mark\'s own shapes inside the grid\'s tiles. Click a slot to add or remove a tile.',
   size: S => S.size,
   presets: {
@@ -282,7 +283,6 @@ const T = Kit.tool({
       { k:'fade', type:'range', label:'fade', min:0, max:100, value:0, unit:'%', rand:[0,70], help:'Fades the older end of a live stroke.' },
     ]},
     { name: 'animation', controls: [
-      { k:'loop', type:'toggle', label:'loop', value:true, rand:false },
       { k:'dots', type:'toggle', label:'show the pen', value:true },
       { k:'shape', type:'select', label:'shape', value:'mix', options:[['mix','mix - any of them'],['D','the D - from the master'],['swash','the swash - traced off its path'],['bowl','half bowl'],['arc','quarter arc'],['circle','circle'],['corner','corner']] },
       { k:'rotate', type:'toggle', label:'turn and mirror', value:true, help:'Each shape lands in a random quarter turn.' },
@@ -325,6 +325,7 @@ const T = Kit.tool({
 });
 T.on((k, S) => {
   T.backdrop.style.opacity = S.backOp/100;
+  if (k === 'loop' && S.loop) T.clock.start();
   if (['cell','size','pens','colours','*','preset','tiles','shape','inset','rotate'].includes(k)) {
     if (k === 'cell' || k === 'size') { G = grid(S, T.view.W, T.view.H); S.tiles = S.tiles.filter(t => { const [c, r] = t.split(',').map(Number); return c < G.cols && r < G.rows; }); }
     if (!S.tiles.length && k !== 'tiles') { G = grid(S, T.view.W, T.view.H); S.tiles = layTiles(S, G); }

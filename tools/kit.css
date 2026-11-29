@@ -183,6 +183,8 @@ body:has(> .tool){overflow:hidden;}
 }
 
 .adv-hidden .row[data-adv]{display:none;}
+/* autoplay, first in the rail */
+.top-ctl{border-top:1px solid var(--line);padding:4px 0 8px;margin-top:8px;}
 
 /* ---------- stage ---------- */
 .board-wrap{flex:1;min-height:0;position:relative;display:grid;place-items:center;padding:28px 28px 92px;}
@@ -197,11 +199,20 @@ body:has(> .tool){overflow:hidden;}
 .board.fill .board-tag{display:none;}
 
 .dock{
-  position:absolute;left:50%;bottom:20px;transform:translateX(-50%);
-  display:flex;align-items:center;gap:4px;padding:4px;
-  background:var(--paper);border:1px solid var(--line);border-radius:var(--r-pill);
+  position:absolute;left:50%;bottom:20px;transform:translateX(-50%);max-width:calc(100% - 32px);
+  display:flex;flex-direction:column;align-items:stretch;padding:4px;
+  background:var(--paper);border:1px solid var(--line);border-radius:27px;
   box-shadow:var(--shadow-pop);z-index:5;white-space:nowrap;
+  transition:width .38s var(--ease),border-radius .38s var(--ease);
 }
+.dock-row{display:flex;align-items:center;justify-content:center;gap:4px;}
+/* a panel folded into the dock: no width of its own, so the pill keeps the
+   buttons' width until it opens; then rows ease open above the buttons */
+.dock-panel{display:grid;grid-template-rows:0fr;contain:inline-size;transition:grid-template-rows .38s var(--ease);}
+.dock-panel-in{min-height:0;overflow:hidden;opacity:0;transition:opacity .2s ease;}
+.dock.open{border-radius:var(--r-lg);}
+.dock.open .dock-panel{grid-template-rows:1fr;}
+.dock.open .dock-panel-in{opacity:1;transition:opacity .3s ease .1s;}
 .dock button{
   min-height:44px;min-width:44px;padding:0 16px;border:0;border-radius:var(--r-pill);
   background:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;color:var(--ink-2);
@@ -229,7 +240,8 @@ body:has(> .tool){overflow:hidden;}
   .board-wrap{padding:28px 16px 84px;}
   .dock kbd{display:none;}
   .dock button{padding:0 12px;}
-  .dock button:not(.primary) span{display:none;}
+  .dock button:not(.primary):not(.spd) span{display:none;}
+  .dock{bottom:12px;}
 }
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{transition-duration:.01ms!important;}
@@ -251,3 +263,12 @@ body:has(> .tool){overflow:hidden;}
 /* touch: no grey tap flash; 16px fields so iOS doesn't zoom into the rail */
 a,button,summary,label{-webkit-tap-highlight-color:transparent;}
 @media (pointer:coarse){input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),select,textarea{font-size:16px;}}
+
+/* easing curve (Kit.bezier) */
+.bz{margin-top:6px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--wash);touch-action:none;display:block;width:100%;height:auto;}
+.bz .grid{stroke:var(--line-2);stroke-width:1;}
+.bz .curve{fill:none;stroke:var(--ink);stroke-width:2;}
+.bz .arm{stroke:var(--ink-3);stroke-width:1;}
+.bz .h{fill:var(--paper);stroke:var(--ink);stroke-width:2;cursor:grab;}
+.bz .hit{fill:transparent;cursor:grab;}
+.bz-v{display:block;margin-top:4px;font-family:var(--mono);font-size:var(--t-label);color:var(--ink-3);}

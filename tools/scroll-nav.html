@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400..600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="kit.css?v=b7e2e0c138">
+<link rel="stylesheet" href="kit.css?v=63e5b73af1">
 <style>
   .board canvas{display:none;}
   .board{overflow:hidden;}
@@ -53,7 +53,7 @@
   <aside class="rail" aria-label="Controls"></aside>
   <main class="stage"></main>
 </div>
-<script src="kit.js?v=96f7f68aa7"></script>
+<script src="kit.js?v=3726093f22"></script>
 <script src="scroll-nav.js?v=e93f4471fa"></script>
 <script>
 /* Scroll Nav - three ways to move through a long case study without the
@@ -171,6 +171,7 @@ const ACC = [['#bbfff0', 'mint'], ['#ffffff', 'paper'], ['#ff7a45', 'amber'], ['
 
 const T = Kit.tool({
   title: 'Scroll Nav', slug: 'heyrav-scroll-nav', static: false,
+  autoplay: { k: 'demo', help: 'Scrolls the page down and back while you watch. Touch the page and it waits; Space pauses.' },
   lede: 'Three ways to move through a long case study from the edge of the screen: an island that is the scrollbar, a ruler of sections, a chapter pill. Scroll the page, hover the edge, press J / K.',
   size: S => S.view,
   presets: {
@@ -187,8 +188,7 @@ const T = Kit.tool({
     { name: 'preview', controls: [
       { k: 'view', keep: true, type: 'select', label: 'viewport', value: [1440, 900], rand: false, options: [[[1440, 900], '1440 × 900 desktop'], [[1280, 800], '1280 × 800 laptop'], [[390, 844], '390 × 844 phone']] },
       { k: 'case', keep: true, type: 'seg', label: 'case', value: 'viewryt', rand: false, options: [['viewryt', 'ViewRyt'], ['dentomate', 'Dentomate'], ['irbs', 'IRBS']] },
-      { k: 'demo', keep: true, type: 'toggle', label: 'demo scroll', value: true, rand: false, help: 'Scrolls the page down and back while you watch. Touch the page and it waits.' },
-      { k: 'demoSec', keep: true, type: 'range', label: 'demo length', min: 6, max: 60, step: 1, value: 22, unit: 's', when: S => S.demo, rand: false },
+      { k: 'demoSec', keep: true, type: 'hidden', value: 22, rand: false },
       { k: 'pgBg', keep: true, type: 'color', label: 'page', value: '#ffffff', rand: false, options: [['#ffffff', 'paper'], ['#f5f5f5', 'wash'], ['#ece4d8', 'limestone']] },
     ]},
     { name: 'style', controls: [

@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<title>Tip Morph - heyrav tools</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="../favicon-32.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400..600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="kit.css?v=63e5b73af1">
+<style>
+  .board canvas{display:none;}
+  .board{overflow:hidden;}
+  /* the artboard is laid out at real pixels, then scaled to fit */
+  .art{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;display:grid;place-items:center;font-family:var(--sans);font-size:var(--t-ui);}
+  .art.rail{justify-items:start;padding-left:48px;}
+  .art.fill{padding-bottom:64px;}
+  /* the pointer the walk moves from button to button */
+  .cur{position:absolute;left:0;top:0;width:18px;height:18px;z-index:30;pointer-events:none;opacity:0;filter:drop-shadow(0 1px 1px rgba(0,0,0,.25));}
+  .cur.on{opacity:1;}
+  .cur path{fill:#161616;stroke:#fff;stroke-width:14;stroke-linejoin:round;paint-order:stroke;}
+  /* timeline, folded into the dock: one change of label, and one arrival and departure */
+  .tl{padding:12px 14px 10px;display:grid;grid-template-columns:88px minmax(0,1fr);column-gap:12px;row-gap:3px;align-content:center;font-size:var(--t-label);}
+  .tl-l{color:var(--mut);line-height:12px;white-space:nowrap;}
+  .tl-r{position:relative;height:12px;}
+  .tl-r span{position:absolute;top:2px;bottom:2px;border-radius:var(--r-xs);background:var(--ink);min-width:2px;}
+  .tl-r.soft span{background:var(--ink-3);}
+  .tl-r.ghost span{background:var(--line-2);outline:1px solid var(--ink-3);outline-offset:-1px;}
+  .tl-ticks{grid-column:2;display:flex;justify-content:space-between;font-family:var(--mono);color:var(--mut);margin-top:2px;}
+  @media (max-width:900px){ .art.rail{padding-left:24px;} .tl{grid-template-columns:72px minmax(0,1fr);} }
+</style>
+</head>
+<body>
+<div class="tool">
+  <aside class="rail" aria-label="Controls"></aside>
+  <main class="stage"></main>
+</div>
+<script src="kit.js?v=3726093f22"></script>
+<script>
+/* Tip Morph - one tooltip shared by a whole bar of buttons. Moving between
+   buttons, the box morphs from one label's shape to the next while the words
+   change; arriving and leaving have their own motion. The preview runs on the
+   very CSS and script the export hands over, so what is tuned here is what
+   ships. Reduced motion keeps only a short fade. */
+
+/* ---------- the runtime: exported as it is ---------- */
+function tipMorph(bar, o) {
+  const doc = bar.ownerDocument, R2 = Math.SQRT2;
+  if (getComputedStyle(bar).position === 'static') bar.style.position = 'relative';
+  const split = o.words === 'words' ? 'words' : /^(letters|type|scramble)$/.test(o.words) ? 'letters' : 'whole';
+  const vert = o.side === 'left' || o.side === 'right';
+  const measure = doc.createElement('div'); measure.className = 'tm-box tm-measure'; measure.setAttribute('aria-hidden', 'true'); bar.append(measure);
+  bar.querySelectorAll('[data-tip]').forEach(t => { if (!t.hasAttribute('aria-label')) t.setAttribute('aria-label', t.dataset.tip); });
+  let tip = null, cur = null, at = null, timer = 0, lastHide = -1e9;
+
+  const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  // the label as units - one, one per word, or one per letter - so each can move on its own
+  function content(t) {
+    const key = o.keys && t.dataset.key ? `<kbd class="tm-key">${esc(t.dataset.key)}</kbd>` : '';
+    let i = 0; const u = s => `<span class="tm-u" style="--i:${i++}">${s}</span>`;
+    if (split === 'whole') return u(esc(t.dataset.tip) + key);
+    return t.dataset.tip.split(/(\s+)/).map(p => !p ? '' : /^\s+$/.test(p) ? ' '
+      : split === 'words' ? u(esc(p)) : `<span class="tm-wd">${[...p].map(c => u(esc(c))).join('')}</span>`).join('') + (key ? u(key) : '');
+  }
+  // boxes in the bar's own pixels, whatever transform sits above it
+  const scale = () => bar.offsetWidth ? bar.getBoundingClientRect().width / bar.offsetWidth : 1;
+  function box(r) {
+    const b = bar.getBoundingClientRect(), k = scale();
+    return { x: (r.left - b.left) / k - bar.clientLeft, y: (r.top - b.top) / k - bar.clientTop, w: r.width / k, h: r.height / k };
+  }
+  const OPP = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' };
+  function geo(t, w, h) {
+    const r = box(t.getBoundingClientRect()), a = o.arrow, g = o.gap + a, e = o.edge;
+    const B = box(o.bounds ? o.bounds.getBoundingClientRect() : { left: 0, top: 0, width: innerWidth, height: innerHeight });
+    const along = (s, len, size) => o.align === 'start' ? s : o.align === 'end' ? s + len - size : s + len / 2 - size / 2;
+    const at = side => side === 'top' ? r.y - g - h : side === 'bottom' ? r.y + r.h + g : side === 'left' ? r.x - g - w : r.x + r.w + g;
+    const fits = (side, v) => side === 'top' ? v >= B.y + e : side === 'bottom' ? v + h <= B.y + B.h - e : side === 'left' ? v >= B.x + e : v + w <= B.x + B.w - e;
+    // no room on its side: the other side, if that has room
+    let side = o.side, p = at(side);
+    if (o.flip && !fits(side, p) && fits(OPP[side], at(OPP[side]))) { side = OPP[side]; p = at(side); }
+    let x, y, ax, ay;
+    if (!vert) {
+      x = along(r.x, r.w, w); y = p;
+      if (o.clamp) x = Math.min(Math.max(x, B.x + e), B.x + B.w - e - w);
+      ax = Math.min(Math.max(r.x + r.w / 2, x + o.radius + a), x + w - o.radius - a); ay = side === 'top' ? y + h : y;
+    } else {
+      y = along(r.y, r.h, h); x = p;
+      if (o.clamp) y = Math.min(Math.max(y, B.y + e), B.y + B.h - e - h);
+      ay = Math.min(Math.max(r.y + r.h / 2, y + o.radius + a), y + h - o.radius - a); ax = side === 'left' ? x + w : x;
+    }
+    return { x, y, ax, ay, side, cx: r.x + r.w / 2, cy: r.y + r.h / 2 };
+  }
+
+  function show(t) {
+    clearTimeout(timer);
+    if (t === cur && tip) return;
+    const html = content(t);
+    measure.innerHTML = `<span class="tm-say">${html}</span>`;
+    const k = scale(), m = measure.getBoundingClientRect(), w = m.width / k, h = m.height / k, sw = measure.firstChild.getBoundingClientRect().width / k;
+    const g = geo(t, w, h), live = tip && tip.classList.contains('on');
+    // which way the tip travels: words can slide or wipe along with it
+    const dir = live && at ? Math.sign(vert ? g.cy - at.cy : g.cx - at.cx) || 1 : 1;
+    if (live && o.mode === 'crossfade') { leave(tip); tip = null; }
+    const fresh = !tip;
+    if (fresh) {
+      tip = doc.createElement('div'); tip.className = 'tm tm-jump'; tip.setAttribute('aria-hidden', 'true');
+      tip.innerHTML = '<div class="tm-box"></div>' + (o.arrow ? '<i class="tm-ar"></i>' : '');
+      bar.append(tip);
+    }
+    const bx = tip.firstChild, ar = tip.children[1];
+    bx.style.width = w + 'px'; bx.style.height = h + 'px'; bx.style.translate = g.x + 'px ' + g.y + 'px';
+    if (ar) { const s = o.arrow * R2; ar.style.translate = (g.ax - s / 2) + 'px ' + (g.ay - s / 2) + 'px'; }
+    tip.style.transformOrigin = g.ax + 'px ' + g.ay + 'px'; tip.dataset.side = g.side;
+    say(bx, html, sw, fresh ? 0 : dir, fresh);
+    if (o.onPlace) o.onPlace({ x: g.x, y: g.y, w, h }, fresh ? null : at && at.rect);
+    at = { cx: g.cx, cy: g.cy, rect: { x: g.x, y: g.y, w, h } }; cur = t;
+    if (fresh) { void tip.offsetWidth; tip.classList.remove('tm-jump'); tip.classList.add('on'); }
+  }
+  // the old words leave (or are cut), the new ones arrive
+  function say(bx, html, sw, dir, first) {
+    const old = bx.querySelector('.tm-say:not(.tm-old)');
+    if (old) {
+      if (first || o.out === 'cut') old.remove();
+      else { old.classList.add('tm-old'); old.style.setProperty('--dir', dir); setTimeout(() => old.remove(), o.outDur + 40); }
+    }
+    const s = doc.createElement('span'); s.className = 'tm-say'; s.style.width = sw + 'px'; s.style.setProperty('--dir', dir || 1); s.innerHTML = html;
+    if (first && !o.onEnter) s.classList.add('tm-still');
+    else if (dir < 0) s.classList.add('tm-rev');
+    bx.append(s);
+    if (o.words === 'scramble' && !s.classList.contains('tm-still')) scramble(s);
+  }
+  const GLYPHS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789#%&*+=?';
+  function scramble(s) {
+    const k = scale(), us = [...s.querySelectorAll('.tm-u')].filter(u => !u.querySelector('kbd') && u.textContent.trim());
+    us.forEach(u => { u.dataset.c = u.textContent; u.style.width = u.getBoundingClientRect().width / k + 'px'; });
+    const t0 = performance.now();
+    (function tick(now) {
+      if (!s.isConnected) return;
+      let busy = false;
+      us.forEach((u, i) => {
+        const st = o.wDelay + i * o.stagger, el = now - t0;
+        if (el >= st + o.wDur) { if (u.textContent !== u.dataset.c) u.textContent = u.dataset.c; }
+        else { busy = true; if (el >= st) u.textContent = GLYPHS[Math.random() * GLYPHS.length | 0]; }
+      });
+      if (busy) requestAnimationFrame(tick);
+    })(t0);
+  }
+  function leave(w) { w.classList.remove('on'); setTimeout(() => w.remove(), o.exit + 60); }
+  function hide() { clearTimeout(timer); if (tip) { leave(tip); tip = null; lastHide = performance.now(); } cur = null; at = null; }
+  // a pointer arriving: the first tip waits a moment; once one is up, or just after, the next comes at once
+  function hover(t) {
+    clearTimeout(timer);
+    if (!t || (t === cur && tip)) return;
+    if ((tip && tip.classList.contains('on')) || performance.now() - lastHide < o.warm) show(t);
+    else timer = setTimeout(() => show(t), o.wait);
+  }
+  function out() { clearTimeout(timer); timer = setTimeout(hide, o.linger); }
+  const onOver = e => { const t = e.target.closest && e.target.closest('[data-tip]'); if (t && bar.contains(t)) hover(t); };
+  const onFocus = e => { const t = e.target.closest('[data-tip]'); if (t && e.target.matches(':focus-visible')) show(t); };
+  const onBlur = () => { clearTimeout(timer); timer = setTimeout(() => { if (!bar.matches(':hover')) hide(); }, 0); };
+  const onKey = e => { if (e.key === 'Escape' && tip) hide(); };
+  bar.addEventListener('pointerover', onOver); bar.addEventListener('pointerleave', out);
+  bar.addEventListener('focusin', onFocus); bar.addEventListener('focusout', onBlur); doc.addEventListener('keydown', onKey);
+  return {
+    show, hide, hover, out,
+    destroy() {
+      clearTimeout(timer);
+      bar.removeEventListener('pointerover', onOver); bar.removeEventListener('pointerleave', out);
+      bar.removeEventListener('focusin', onFocus); bar.removeEventListener('focusout', onBlur); doc.removeEventListener('keydown', onKey);
+      bar.querySelectorAll('.tm,.tm-measure').forEach(n => n.remove());
+    },
+  };
+}
+
+/* ---------- easing ---------- */
+const EASES = {
+  heyrav: [.32, .72, 0, 1],
+  inOut: [.42, 0, .58, 1],
+  out: [.22, 1, .36, 1],
+  expo: [.16, 1, .3, 1],
+  back: [.34, 1.56, .64, 1],
+  linear: [0, 0, 1, 1],
+};
+// a damped spring sampled into CSS linear(): bounce 0 settles without overshoot
+function spring(bounce) {
+  const z = Math.min(.999, Math.max(.08, 1 - bounce)), w = 7 / z, wd = w * Math.sqrt(1 - z * z), pts = [];
+  for (let i = 0; i <= 48; i++) { const t = i / 48; pts.push(+(1 - Math.exp(-z * w * t) * (Math.cos(wd * t) + z * w / wd * Math.sin(wd * t))).toFixed(3)); }
+  pts[48] = 1;
+  return `linear(${pts.join(',')})`;
+}
+const bezOf = S => S.ease === 'custom' ? S.bez : EASES[S.ease] || EASES.inOut;
+const easeOf = (name, S) => name === 'spring' ? spring(S.bounce) : name === 'custom' ? Kit.bezStr(S.bez) : Kit.bezStr(EASES[name] || EASES.inOut);
+
+/* ---------- the CSS the preview runs and the export copies ---------- */
+function css(S, k = 1) {
+  const ms = v => Math.round(v * k) + 'ms';
+  const E = easeOf(S.ease, S), WE = S.wEase === 'box' ? E : easeOf(S.wEase, S);
+  const vert = S.side === 'left' || S.side === 'right';
+  const bd = `color-mix(in srgb,${S.fg} 22%,${S.bg})`;
+  const sh = S.shadow ? `0 ${(2 + S.shadow * .12).toFixed(1)}px ${(6 + S.shadow * .34).toFixed(1)}px rgba(0,0,0,${(S.shadow / 100 * .32).toFixed(2)})` : 'none';
+  const move = S.mode === 'morph' ? `translate ${ms(S.dur)} ${E},width ${ms(S.dur)} ${E},height ${ms(S.dur)} ${E}` : S.mode === 'slide' ? `translate ${ms(S.dur)} ${E}` : 'none';
+  // arriving: from the target's side, smaller, blurred - any mix
+  const sc = S.enterScale !== 100 ? ` scale(${S.enterScale / 100})` : '', d = S.enterShift;
+  const from = sc ? [sc.trim()] : [];
+  // the rise comes from whichever side the tip took
+  const shift = d ? Object.entries({ top: `0,${d}px`, bottom: `0,${-d}px`, left: `${d}px,0`, right: `${-d}px,0` })
+    .map(([sd, v]) => `.tm[data-side="${sd}"]{transform:translate(${v})${sc};}`).join('\n') + '\n' : '';
+  // along the way the bar runs: words slide and wipe with the travel
+  const along = (v, signed) => signed ? `calc(var(--dir) * ${v}px)` : `${v}px`;
+  const tx = vert ? '0px' : along(S.wSlide, S.travel), ty = vert ? `calc(${S.wRise}px + ${along(S.wSlide, S.travel)})` : `${S.wRise}px`;
+  const fromW = [`opacity:${S.wOp / 100}`];
+  if (S.wBlur) fromW.push(`filter:blur(${S.wBlur}px)`);
+  const tw = []; if (S.wSlide || S.wRise) tw.push(`translate(${tx},${ty})`); if (S.wScale !== 100) tw.push(`scale(${S.wScale / 100})`);
+  if (tw.length) fromW.push(`transform:${tw.join(' ')}`);
+  const unitDelay = `calc(${ms(S.wDelay)} + var(--i) * ${ms(S.stagger)})`;
+  let words;
+  switch (S.wMode) {
+    case 'none': words = `.tm-u{display:inline-block;}`; break;
+    case 'wipe': {
+      const [f, r] = vert ? ['inset(0 0 100% 0)', 'inset(100% 0 0 0)'] : ['inset(0 100% 0 0)', 'inset(0 0 0 100%)'];
+      words = `.tm-u{display:inline;}
+.tm-say{animation:tm-wipe ${ms(S.wDur)} ${WE} ${ms(S.wDelay)} both;}
+.tm-say.tm-rev{animation-name:tm-wipe-r;}
+@keyframes tm-wipe{from{clip-path:${f};}}
+@keyframes tm-wipe-r{from{clip-path:${r};}}`; break;
+    }
+    case 'type': words = `.tm-u{display:inline-block;animation:tm-type 1ms steps(1) ${unitDelay} both;}
+@keyframes tm-type{from{opacity:0;}}`; break;
+    case 'scramble': words = `.tm-u{display:inline-block;text-align:center;animation:tm-type 1ms steps(1) ${unitDelay} both;}
+@keyframes tm-type{from{opacity:0;}}`; break;
+    default: words = `.tm-u{display:inline-block;animation:tm-in ${ms(S.wDur)} ${WE} ${unitDelay} both;}
+@keyframes tm-in{from{${fromW.join(';')};}}`;
+  }
+  const od = S.outDist, outTo = { fade: 'opacity:0', blur: `opacity:0;filter:blur(${S.outBlur}px)`,
+    slide: `opacity:0;transform:translate(${vert ? `0,calc(var(--dir) * -${od}px)` : `calc(var(--dir) * -${od}px),0`})`,
+    rise: `opacity:0;transform:translateY(-${od}px)` }[S.out];
+  const arrowSides = { top: ['right', 'bottom'], bottom: ['left', 'top'], left: ['top', 'right'], right: ['bottom', 'left'] };
+  const keyLook = { outline: 'box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 35%,transparent);', fill: 'background:color-mix(in srgb,currentColor 16%,transparent);', plain: 'opacity:.6;' }[S.keyStyle];
+  const inset = S.border ? 1 : 0;
+  return `/* heyrav tip morph - generated */
+.tm{position:absolute;left:0;top:0;z-index:20;pointer-events:none;opacity:0;${from.length ? `transform:${from.join(' ')};` : ''}${S.enterBlur ? `filter:blur(${S.enterBlur}px);` : ''}
+  transition:opacity ${ms(S.enterDur)} ease,transform ${ms(S.enterDur)} ${E},filter ${ms(S.enterDur)} ease;}
+${shift}.tm.on{opacity:1;transform:none;filter:none;}
+.tm:not(.on){transition-duration:${ms(S.exitDur)};}
+.tm-box{position:absolute;left:0;top:0;box-sizing:border-box;padding:${S.padY}px ${S.padX}px;border-radius:${S.radius}px;background:${S.bg};color:${S.fg};
+  font-family:inherit;font-size:${S.font}px;font-weight:${S.weight};line-height:1.3;letter-spacing:${S.track / 100}em;white-space:${S.maxW ? 'normal' : 'nowrap'};${S.maxW ? `max-width:${S.maxW}px;` : ''}
+  overflow:hidden;box-shadow:${sh};${S.border ? `border:1px solid ${bd};` : ''}transition:${move};}
+.tm-jump .tm-box,.tm-jump .tm-ar{transition:none;}
+.tm-measure{visibility:hidden;width:max-content;height:auto;translate:none;transition:none;}
+${S.arrow ? `.tm-ar{position:absolute;left:0;top:0;width:${(S.arrowSize * Math.SQRT2).toFixed(2)}px;height:${(S.arrowSize * Math.SQRT2).toFixed(2)}px;background:${S.bg};rotate:45deg;
+  transition:${S.mode === 'morph' || S.mode === 'slide' ? `translate ${ms(S.dur)} ${E}` : 'none'};}
+${S.border ? Object.entries(arrowSides).map(([sd, [p, q]]) => `.tm[data-side="${sd}"] .tm-ar{border-${p}:1px solid ${bd};border-${q}:1px solid ${bd};}`).join('\n') + '\n' : ''}` : ''}.tm-say{display:inline-block;vertical-align:top;}
+.tm-wd{display:inline-block;white-space:nowrap;}
+${words}
+.tm-still,.tm-still .tm-u{animation:none;}
+${S.out !== 'cut' ? `.tm-old{position:absolute;left:${S.padX + inset}px;top:${S.padY + inset}px;animation:tm-out ${ms(S.outDur)} ${WE} both;}
+@keyframes tm-out{to{${outTo};}}
+` : ''}.tm-key{display:inline-block;margin-left:${Math.round(S.font * .6)}px;padding:0 ${Math.round(S.font * .4)}px;min-width:1.6em;box-sizing:border-box;text-align:center;border-radius:4px;font:inherit;font-size:.92em;line-height:1.45;${keyLook}}
+@media (prefers-reduced-motion:reduce){.tm,.tm-box,.tm-ar{transition:opacity 120ms ease;transform:none;filter:none;}.tm-say,.tm-u,.tm-old{animation:none;}.tm-old{display:none;}}`;
+}
+// the options the runtime reads, at a given preview speed
+const rt = (S, k = 1) => ({
+  side: S.side, flip: S.flip, align: S.align, gap: S.gap, arrow: S.arrow ? S.arrowSize : 0, clamp: S.clamp, edge: S.edge, radius: S.radius,
+  mode: S.mode, words: S.wMode, onEnter: S.onEnter, out: S.out, keys: S.keys,
+  wait: Math.round(S.wait * k), linger: Math.round(S.linger * k), warm: Math.round(S.warm * k), exit: Math.round(S.exitDur * k),
+  outDur: Math.round(S.outDur * k), wDur: Math.round(S.wDur * k), wDelay: Math.round(S.wDelay * k), stagger: Math.round(S.stagger * k),
+});
+
+/* ---------- the bar ---------- */
+const ICONS = {"text-t":"<path d=\"M208,56V88a8,8,0,0,1-16,0V64H136V192h24a8,8,0,0,1,0,16H96a8,8,0,0,1,0-16h24V64H64V88a8,8,0,0,1-16,0V56a8,8,0,0,1,8-8H200A8,8,0,0,1,208,56Z\"/>","eraser":"<path d=\"M225,80.4,183.6,39a24,24,0,0,0-33.94,0L31,157.66a24,24,0,0,0,0,33.94l30.06,30.06A8,8,0,0,0,66.74,224H216a8,8,0,0,0,0-16h-84.7L225,114.34A24,24,0,0,0,225,80.4ZM108.68,208H70.05L42.33,180.28a8,8,0,0,1,0-11.31L96,115.31,148.69,168Zm105-105L160,156.69,107.31,104,161,50.34a8,8,0,0,1,11.32,0l41.38,41.38a8,8,0,0,1,0,11.31Z\"/>","plus":"<path d=\"M224,128a8,8,0,0,1-8,8H136v80a8,8,0,0,1-16,0V136H40a8,8,0,0,1,0-16h80V40a8,8,0,0,1,16,0v80h80A8,8,0,0,1,224,128Z\"/>","chat-circle":"<path d=\"M128,24A104,104,0,0,0,36.18,176.88L24.83,210.93a16,16,0,0,0,20.24,20.24l34.05-11.35A104,104,0,1,0,128,24Zm0,192a87.87,87.87,0,0,1-44.06-11.81,8,8,0,0,0-6.54-.67L40,216,52.47,178.6a8,8,0,0,0-.66-6.54A88,88,0,1,1,128,216Z\"/>","cloud-check":"<path d=\"M160,40A88.09,88.09,0,0,0,81.29,88.67,64,64,0,1,0,72,216h88a88,88,0,0,0,0-176Zm0,160H72a48,48,0,0,1,0-96c1.1,0,2.2,0,3.29.11A88,88,0,0,0,72,128a8,8,0,0,0,16,0,72,72,0,1,1,72,72Zm37.66-93.66a8,8,0,0,1,0,11.32l-48,48a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L144,148.69l42.34-42.35A8,8,0,0,1,197.66,106.34Z\"/>","list-checks":"<path d=\"M224,128a8,8,0,0,1-8,8H128a8,8,0,0,1,0-16h88A8,8,0,0,1,224,128ZM128,72h88a8,8,0,0,0,0-16H128a8,8,0,0,0,0,16Zm88,112H128a8,8,0,0,0,0,16h88a8,8,0,0,0,0-16ZM82.34,42.34,56,68.69,45.66,58.34A8,8,0,0,0,34.34,69.66l16,16a8,8,0,0,0,11.32,0l32-32A8,8,0,0,0,82.34,42.34Zm0,64L56,132.69,45.66,122.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Zm0,64L56,196.69,45.66,186.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Z\"/>","copy":"<path d=\"M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z\"/>","git-pull-request":"<path d=\"M104,64A32,32,0,1,0,64,95v66a32,32,0,1,0,16,0V95A32.06,32.06,0,0,0,104,64ZM56,64A16,16,0,1,1,72,80,16,16,0,0,1,56,64ZM88,192a16,16,0,1,1-16-16A16,16,0,0,1,88,192Zm120-31V110.63a23.85,23.85,0,0,0-7-17L163.31,56H192a8,8,0,0,0,0-16H144a8,8,0,0,0-8,8V96a8,8,0,0,0,16,0V67.31L189.66,105a8,8,0,0,1,2.34,5.66V161a32,32,0,1,0,16,0Zm-8,47a16,16,0,1,1,16-16A16,16,0,0,1,200,208Z\"/>","caret-down":"<path d=\"M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z\"/>","magnifying-glass":"<path d=\"M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z\"/>","gear-six":"<path d=\"M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm109.94-52.79a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A112.1,112.1,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.62a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21Zm-15,34.91-28.57,16.25a8,8,0,0,0-3,3c-.58,1-1.19,2.06-1.81,3.06a7.94,7.94,0,0,0-1.22,4.21l-.15,32.25a95.89,95.89,0,0,1-25.37,14.3L134,199.13a8,8,0,0,0-3.91-1h-.19c-1.21,0-2.43,0-3.64,0a8.08,8.08,0,0,0-4.1,1l-28.84,16.1A96,96,0,0,1,67.88,201l-.11-32.2a8,8,0,0,0-1.22-4.22c-.62-1-1.23-2-1.8-3.06a8.09,8.09,0,0,0-3-3.06l-28.6-16.29a90.49,90.49,0,0,1,0-28.26L61.67,97.63a8,8,0,0,0,3-3c.58-1,1.19-2.06,1.81-3.06a7.94,7.94,0,0,0,1.22-4.21l.15-32.25a95.89,95.89,0,0,1,25.37-14.3L122,56.87a8,8,0,0,0,4.1,1c1.21,0,2.43,0,3.64,0a8.08,8.08,0,0,0,4.1-1l28.84-16.1A96,96,0,0,1,188.12,55l.11,32.2a8,8,0,0,0,1.22,4.22c.62,1,1.23,2,1.8,3.06a8.09,8.09,0,0,0,3,3.06l28.6,16.29A90.49,90.49,0,0,1,222.9,142.12Z\"/>","share-network":"<path d=\"M176,160a39.89,39.89,0,0,0-28.62,12.09l-46.1-29.63a39.8,39.8,0,0,0,0-28.92l46.1-29.63a40,40,0,1,0-8.66-13.45l-46.1,29.63a40,40,0,1,0,0,55.82l46.1,29.63A40,40,0,1,0,176,160Zm0-128a24,24,0,1,1-24,24A24,24,0,0,1,176,32ZM64,152a24,24,0,1,1,24-24A24,24,0,0,1,64,152Zm112,72a24,24,0,1,1,24-24A24,24,0,0,1,176,224Z\"/>","link-simple":"<path d=\"M165.66,90.34a8,8,0,0,1,0,11.32l-64,64a8,8,0,0,1-11.32-11.32l64-64A8,8,0,0,1,165.66,90.34ZM215.6,40.4a56,56,0,0,0-79.2,0L106.34,70.45a8,8,0,0,0,11.32,11.32l30.06-30a40,40,0,0,1,56.57,56.56l-30.07,30.06a8,8,0,0,0,11.31,11.32L215.6,119.6a56,56,0,0,0,0-79.2ZM138.34,174.22l-30.06,30.06a40,40,0,1,1-56.56-56.57l30.05-30.05a8,8,0,0,0-11.32-11.32L40.4,136.4a56,56,0,0,0,79.2,79.2l30.06-30.07a8,8,0,0,0-11.32-11.31Z\"/>","eye":"<path d=\"M247.31,124.76c-.35-.79-8.82-19.58-27.65-38.41C194.57,61.26,162.88,48,128,48S61.43,61.26,36.34,86.35C17.51,105.18,9,124,8.69,124.76a8,8,0,0,0,0,6.5c.35.79,8.82,19.57,27.65,38.4C61.43,194.74,93.12,208,128,208s66.57-13.26,91.66-38.34c18.83-18.83,27.3-37.61,27.65-38.4A8,8,0,0,0,247.31,124.76ZM128,192c-30.78,0-57.67-11.19-79.93-33.25A133.47,133.47,0,0,1,25,128,133.33,133.33,0,0,1,48.07,97.25C70.33,75.19,97.22,64,128,64s57.67,11.19,79.93,33.25A133.46,133.46,0,0,1,231.05,128C223.84,141.46,192.43,192,128,192Zm0-112a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Z\"/>","trash":"<path d=\"M216,48H176V40a24,24,0,0,0-24-24H104A24,24,0,0,0,80,40v8H40a8,8,0,0,0,0,16h8V208a16,16,0,0,0,16,16H192a16,16,0,0,0,16-16V64h8a8,8,0,0,0,0-16ZM96,40a8,8,0,0,1,8-8h48a8,8,0,0,1,8,8v8H96Zm96,168H64V64H192ZM112,104v64a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Zm48,0v64a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Z\"/>","download-simple":"<path d=\"M224,144v64a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V144a8,8,0,0,1,16,0v56H208V144a8,8,0,0,1,16,0Zm-101.66,5.66a8,8,0,0,0,11.32,0l40-40a8,8,0,0,0-11.32-11.32L136,124.69V32a8,8,0,0,0-16,0v92.69L93.66,98.34a8,8,0,0,0-11.32,11.32Z\"/>","moon":"<path d=\"M233.54,142.23a8,8,0,0,0-8-2,88.08,88.08,0,0,1-109.8-109.8,8,8,0,0,0-10-10,104.84,104.84,0,0,0-52.91,37A104,104,0,0,0,136,224a103.09,103.09,0,0,0,62.52-20.88,104.84,104.84,0,0,0,37-52.91A8,8,0,0,0,233.54,142.23ZM188.9,190.34A88,88,0,0,1,65.66,67.11a89,89,0,0,1,31.4-26A106,106,0,0,0,96,56,104.11,104.11,0,0,0,200,160a106,106,0,0,0,14.92-1.06A89,89,0,0,1,188.9,190.34Z\"/>","pencil-simple":"<path d=\"M227.31,73.37,182.63,28.68a16,16,0,0,0-22.63,0L36.69,152A15.86,15.86,0,0,0,32,163.31V208a16,16,0,0,0,16,16H92.69A15.86,15.86,0,0,0,104,219.31L227.31,96a16,16,0,0,0,0-22.63ZM92.69,208H48V163.31l88-88L180.69,120ZM192,108.68,147.31,64l24-24L216,84.68Z\"/>"};
+const ORDER = ['text-t', 'eraser', 'plus', 'chat-circle', 'cloud-check', 'list-checks', 'copy', 'git-pull-request', 'caret-down', 'magnifying-glass', 'gear-six', 'share-network', 'link-simple', 'eye', 'trash', 'download-simple', 'moon', 'pencil-simple'];
+const SCENES = {
+  light: { bg: '#f5f5f5', bar: '#ffffff', line: '#e7e7e7', icon: '#4a4a4a', ink: '#161616', hover: '#f5f5f5' },
+  dark: { bg: '#0e0e0e', bar: '#1a1a1a', line: '#2c2c2c', icon: '#a8a8a8', ink: '#f2f2f2', hover: '#262626' },
+};
+const attr = s => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+// one label per line - "label | key" - and --- for a divider
+const items = S => S.labels.split('\n').map(l => l.trim()).filter(Boolean)
+  .map(l => l === '---' ? { sep: true } : (([a, b = '']) => ({ label: a.trim(), key: b.trim() }))(l.split('|')));
+function barHTML(S) {
+  let n = 0;
+  return `<div class="tm-bar ${S.bar}" role="toolbar" aria-label="Tools">\n` + items(S).map(it => it.sep ? '  <span class="sep"></span>'
+    : `  <button type="button" aria-label="${attr(it.label)}" data-tip="${attr(it.label)}"${it.key ? ` data-key="${attr(it.key)}"` : ''}><svg viewBox="0 0 256 256" aria-hidden="true">${ICONS[ORDER[n++ % ORDER.length]]}</svg></button>`).join('\n') + '\n</div>';
+}
+function barCss(S, btn = S.btn) {
+  const c = SCENES[S.scene], ic = Math.round(S.icon * btn / S.btn), r = Math.round(btn * .36);
+  return `.tm-bar{display:inline-flex;align-items:center;gap:${S.bar === 'dock' ? 10 : 4}px;padding:4px;background:${c.bar};border:1px solid ${c.line};border-radius:${r + 4}px;box-shadow:0 18px 40px -22px rgba(0,0,0,.28);color:${c.icon};}
+.tm-bar button{width:${btn}px;height:${btn}px;display:grid;place-items:center;padding:0;border:0;background:none;color:inherit;border-radius:${r}px;cursor:pointer;}
+@media (hover:hover){.tm-bar button:hover{background:${c.hover};color:${c.ink};}}
+.tm-bar button:focus-visible{outline:2px solid ${c.ink};outline-offset:-2px;}
+.tm-bar svg{width:${ic}px;height:${ic}px;fill:currentColor;}
+.tm-bar .sep{width:1px;align-self:stretch;margin:${Math.round(btn * .18)}px 2px;background:${c.line};}
+.tm-bar.rail{flex-direction:column;}
+.tm-bar.rail .sep{width:auto;height:1px;margin:2px ${Math.round(btn * .18)}px;}
+.tm-bar.dock{background:none;border-color:transparent;box-shadow:none;}`;
+}
+
+/* ---------- stage ---------- */
+const styleEl = document.createElement('style'); document.head.append(styleEl);
+let art, tl, inst = null, built = '', W0 = 0, H0 = 0;
+const walk = { i: 0, timer: 0, user: false }, DWELL = 900;
+const CURSOR = '<svg class="cur" viewBox="0 0 256 256" aria-hidden="true"><path d="M40 24 L40 208 L92 160 L128 236 L160 222 L124 148 L196 148 Z"/></svg>';
+
+function render(S) {
+  if (!art) return;
+  const k = 1 / S.speed;
+  // the bar is rebuilt only when what it shows changes; timing changes keep it in place
+  const key = JSON.stringify([S.labels, S.bar, S.scene, S.btn, S.icon, W0, H0]);
+  let btn = S.btn;
+  if (key !== built) {
+    built = key;
+    art.className = 'art' + (S.bar === 'rail' ? ' rail' : '') + (S.size === 'fill' ? ' fill' : '');
+    art.style.background = SCENES[S.scene].bg;
+    art.innerHTML = barHTML(S) + CURSOR;
+    styleEl.textContent = css(S, k).replace(/@media \(prefers-reduced-motion[^\n]*/, '') + barCss(S);
+    // a bar wider (or taller) than the board shrinks its buttons to fit
+    const bar = art.querySelector('.tm-bar'), cs = getComputedStyle(art);
+    const room = S.bar === 'rail' ? art.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 32 : art.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 32;
+    const len = S.bar === 'rail' ? bar.offsetHeight : bar.offsetWidth;
+    if (len > room) btn = Math.max(24, Math.floor(S.btn * room / len));
+    art.dataset.btn = btn;
+  } else btn = +art.dataset.btn || S.btn;
+  styleEl.textContent = css(S, k).replace(/@media \(prefers-reduced-motion[^\n]*/, '') + barCss(S, btn);
+  if (inst) inst.destroy();
+  const bar = art.querySelector('.tm-bar');
+  bar.style.color = SCENES[S.scene].icon;
+  inst = tipMorph(bar, Object.assign(rt(S, k), { bounds: art }));
+  timeline(S);
+  restartWalk();
+}
+
+/* the walk: a pointer moves along the bar so the tip has somewhere to go */
+function restartWalk() { clearTimeout(walk.timer); if (walk.user) return; walk.timer = setTimeout(walkStep, 400); }
+function cursorTo(t) {
+  const c = art.querySelector('.cur'); if (!c) return;
+  const k = 1 / T.S.speed;
+  c.style.transition = `translate ${Math.round(320 * k)}ms cubic-bezier(.32,.72,0,1),opacity ${Math.round(250 * k)}ms ease`;
+  if (!t) { c.classList.remove('on'); return; }
+  const a = art.getBoundingClientRect(), r = t.getBoundingClientRect(), s = T.view.scale || 1;
+  c.style.translate = `${(r.left - a.left + r.width * .55) / s}px ${(r.top - a.top + r.height * .55) / s}px`;
+  c.classList.add('on');
+}
+function walkStep() {
+  clearTimeout(walk.timer);
+  const S = T.S, k = 1 / S.speed;
+  if (!S.walk || walk.user || !inst) { cursorTo(null); return; }
+  const ts = [...art.querySelectorAll('[data-tip]')]; if (!ts.length) return;
+  if (walk.i >= ts.length) { walk.i = 0; return pause(); }
+  const t = ts[walk.i++];
+  cursorTo(t);
+  walk.timer = setTimeout(() => { inst && inst.hover(t); walk.timer = setTimeout(walkStep, DWELL * k); }, 320 * k);
+  // between passes the pointer leaves, so arriving and leaving play too
+  function pause() {
+    cursorTo(null); inst.out();
+    walk.timer = setTimeout(walkStep, (S.linger + S.exitDur) * k + 700);
+  }
+}
+function userIn() { walk.user = true; clearTimeout(walk.timer); cursorTo(null); }
+function userOut() { walk.user = false; if (inst) inst.out(); clearTimeout(walk.timer); walk.timer = setTimeout(walkStep, 1400); }
+
+/* timeline: one change of label, then one arrival and one departure */
+function timeline(S) {
+  const longest = items(S).filter(i => !i.sep).reduce((a, i) => i.label.length > a.label.length ? i : a, { label: '' });
+  const n = S.wMode === 'words' ? longest.label.split(/\s+/).length + (S.keys && longest.key ? 1 : 0)
+    : /letters|type|scramble/.test(S.wMode) ? longest.label.replace(/\s/g, '').length + (S.keys && longest.key ? 1 : 0) : 1;
+  const inDur = S.wMode === 'none' ? 0 : S.wMode === 'type' ? 1 : S.wDur;
+  const moveDur = S.mode === 'morph' || S.mode === 'slide' ? S.dur : S.mode === 'crossfade' ? Math.max(S.enterDur, S.exitDur) : 0;
+  const rows = [
+    ['box moves', 0, moveDur, ''],
+    ['old words', 0, S.out === 'cut' ? 0 : S.outDur, 'soft'],
+    ['new words', S.wDelay, (n - 1) * S.stagger + inDur, ''],
+    ['arrives', S.wait, S.enterDur, 'ghost'],
+    ['leaves', S.linger, S.exitDur, 'ghost'],
+  ];
+  const total = Math.max(100, ...rows.map(r => r[1] + r[2])) * 1.08;
+  tl.innerHTML = rows.map(([l, s, d, c]) => `<span class="tl-l">${l}</span><span class="tl-r ${c}">${d ? `<span style="left:${s / total * 100}%;width:${d / total * 100}%"></span>` : ''}</span>`).join('')
+    + `<span class="tl-ticks">${[0, 1, 2, 3, 4].map(i => `<span>${Math.round(total * i / 4)}</span>`).join('')}</span>`;
+}
+
+/* ---------- export ---------- */
+const jsOut = S => `${tipMorph.toString()}
+
+/* every .tm-bar: its [data-tip] buttons share one tip */
+document.querySelectorAll('.tm-bar').forEach(bar => tipMorph(bar, ${JSON.stringify(rt(S))}));`;
+const snippet = S => `<style>
+${css(S)}
+${barCss(S)}
+</style>
+
+${barHTML(S)}
+
+<script>
+${jsOut(S)}
+<` + `/script>`;
+
+const T = Kit.tool({
+  title: 'Tip Morph', slug: 'heyrav-tip-morph', static: true, previewSpeed: 'speed',
+  lede: 'One tooltip for a whole bar of buttons. Moving along the bar, the box morphs from one label to the next; arriving and leaving have their own motion. Copies the exact CSS and script it previews.',
+  size: S => S.size,
+  autoplay: { k: 'walk', help: 'A pointer walks along the bar. Hover or tab the bar to take over; Space pauses.' },
+  presets: {
+    'heyrav editor': {},
+    Snappy: { dur: 160, ease: 'out', wBlur: 0, wDur: 120, enterDur: 120, exitDur: 100, enterScale: 96, wait: 150, warm: 400 },
+    Soft: { dur: 420, ease: 'expo', wBlur: 8, wDur: 420, wDelay: 60, out: 'blur', outDur: 220, outBlur: 6, enterDur: 300, exitDur: 240, enterBlur: 6, enterShift: 4, radius: 10, padX: 12, padY: 7 },
+    Spring: { ease: 'spring', bounce: .35, dur: 520, wMode: 'words', stagger: 40, wRise: 6, wBlur: 2, wDur: 360, enterScale: 80, enterDur: 360, arrow: true, radius: 10 },
+    Slide: { dur: 300, ease: 'heyrav', wBlur: 0, wSlide: 14, wDur: 300, out: 'slide', outDist: 14, outDur: 200, wEase: 'out' },
+    Letters: { wMode: 'letters', stagger: 12, wBlur: 6, wRise: 4, wDur: 280, out: 'fade', outDur: 120 },
+    Scramble: { wMode: 'scramble', stagger: 16, wDur: 260, weight: 500, track: 2, keyStyle: 'fill' },
+    Glass: { bg: '#ffffff', fg: '#161616', border: true, shadow: 60, radius: 12, padX: 12, padY: 8, arrow: true, arrowSize: 6, gap: 6 },
+    Classic: { mode: 'crossfade', wMode: 'none', wait: 600, linger: 0, enterDur: 150, exitDur: 100, arrow: true, enterShift: 4 },
+    Rail: { bar: 'rail', side: 'right', arrow: true, ease: 'heyrav', dur: 280 },
+  },
+  onRandom: S => {
+    const pairs = [['#161616', '#ffffff'], ['#ffffff', '#161616'], ['#4a4a4a', '#ffffff'], ['#f5f5f5', '#161616']];
+    [S.bg, S.fg] = pairs[Math.floor(Math.random() * pairs.length)];
+    S.border = S.bg !== '#161616' && S.bg !== '#4a4a4a';
+  },
+  groups: [
+    { name: 'bar', controls: [
+      { k: 'size', type: 'select', label: 'artboard', value: 'fill', rand: false, options: [['fill', 'fill the stage'], [[1200, 700], '1200 × 700'], [[390, 844], '390 × 844 phone']] },
+      { k: 'bar', type: 'seg', label: 'bar', value: 'pill', rand: false, options: [['pill', 'pill'], ['dock', 'dock'], ['rail', 'rail']] },
+      { k: 'labels', type: 'text', rows: 9, label: 'labels', rand: false,
+        value: 'Edit text | T\nRemove a block | R\nAdd a paragraph after | A\nComment | C\n---\nNothing changed yet\nReview changes\nCopy for agent\nRaise a pull request\n---\nCollapse | Esc',
+        help: 'One button per line. "label | key" adds a shortcut; --- adds a divider.' },
+      { k: 'keys', type: 'toggle', label: 'show shortcut keys', value: true, rand: false },
+      { k: 'scene', type: 'seg', label: 'scene', value: 'light', rand: false, options: [['light', 'light'], ['dark', 'dark']] },
+      { k: 'btn', type: 'range', label: 'button size', min: 28, max: 64, value: 44, unit: 'px', adv: true, rand: false },
+      { k: 'icon', type: 'range', label: 'icon size', min: 12, max: 32, value: 20, unit: 'px', adv: true, rand: false },
+    ]},
+    { name: 'place', controls: [
+      { k: 'side', type: 'seg', label: 'side', value: 'top', rand: false, options: [['top', 'top'], ['bottom', 'bottom'], ['left', 'left'], ['right', 'right']] },
+      { k: 'align', type: 'seg', label: 'align to the button', value: 'centre', options: [['start', 'start'], ['centre', 'centre'], ['end', 'end']] },
+      { k: 'gap', type: 'range', label: 'gap', min: 0, max: 24, value: 8, unit: 'px', rand: [4, 12] },
+      { k: 'arrow', type: 'toggle', label: 'arrow', value: false },
+      { k: 'arrowSize', type: 'range', label: 'arrow size', min: 3, max: 12, value: 6, unit: 'px', when: S => S.arrow, rand: [4, 8] },
+      { k: 'flip', type: 'toggle', label: 'flip when there is no room', value: true, rand: false, help: 'Near the edge of the screen the tip moves to the other side of the button.' },
+      { k: 'clamp', type: 'toggle', label: 'keep inside the screen', value: true, adv: true, rand: false },
+      { k: 'edge', type: 'range', label: 'edge margin', min: 0, max: 40, value: 8, unit: 'px', adv: true, when: S => S.clamp, rand: false },
+    ]},
+    { name: 'move between buttons', controls: [
+      { k: 'mode', type: 'seg', label: 'box', value: 'morph', options: [['morph', 'morph'], ['slide', 'slide'], ['crossfade', 'swap'], ['instant', 'jump']],
+        help: 'Morph eases place and size together. Slide moves, then snaps to size. Swap fades one tip out as the next arrives. Jump goes straight there.' },
+      { k: 'dur', type: 'range', label: 'duration', min: 40, max: 1000, step: 10, value: 240, unit: 'ms', when: S => S.mode === 'morph' || S.mode === 'slide', rand: [120, 520] },
+      { k: 'ease', type: 'select', label: 'easing', value: 'inOut', options: [['inOut', 'ease in-out'], ['heyrav', 'heyrav - the site\'s --ease'], ['out', 'ease out'], ['expo', 'expo out'], ['back', 'back - overshoot'], ['linear', 'linear'], ['spring', 'spring'], ['custom', 'custom']],
+        rand: ['inOut', 'heyrav', 'out', 'expo', 'back', 'spring'] },
+      { k: 'bounce', type: 'range', label: 'bounce', min: 0, max: .8, step: .01, value: .3, when: S => S.ease === 'spring', rand: [.1, .5] },
+      { k: 'bez', type: 'custom', value: [.42, 0, .58, 1], when: S => S.ease !== 'spring', rand: false,
+        render: api => Kit.bezier(api, { get: bezOf, put: b => { api.S.bez = b; api.set('ease', 'custom'); } }), sync: (S, el) => el._draw(S),
+        help: 'Drag either handle to make your own.' },
+    ]},
+    { name: 'words', controls: [
+      { k: 'wMode', type: 'select', label: 'new words arrive', value: 'whole', options: [['whole', 'whole'], ['words', 'word by word'], ['letters', 'letter by letter'], ['wipe', 'wipe'], ['type', 'typed'], ['scramble', 'scrambled'], ['none', 'no motion']] },
+      { k: 'wDur', type: 'range', label: 'duration', min: 20, max: 1000, step: 10, value: 240, unit: 'ms', when: S => !/none|type/.test(S.wMode), rand: [120, 480] },
+      { k: 'wDelay', type: 'range', label: 'delay after the box moves', min: 0, max: 400, step: 10, value: 0, unit: 'ms', when: S => S.wMode !== 'none', rand: [0, 120] },
+      { k: 'stagger', type: 'range', label: 'stagger', min: 2, max: 120, step: 2, value: 20, unit: 'ms', when: S => /words|letters|type|scramble/.test(S.wMode), rand: [8, 50] },
+      { k: 'wOp', type: 'range', label: 'start opacity', min: 0, max: 100, value: 0, unit: '%', when: S => /whole|words|letters/.test(S.wMode), adv: true, rand: false },
+      { k: 'wBlur', type: 'range', label: 'blur', min: 0, max: 16, step: .5, value: 4, unit: 'px', when: S => /whole|words|letters/.test(S.wMode), rand: [0, 8] },
+      { k: 'wRise', type: 'range', label: 'rise', min: -16, max: 16, step: .5, value: 0, unit: 'px', when: S => /whole|words|letters/.test(S.wMode), rand: [-6, 6] },
+      { k: 'wSlide', type: 'range', label: 'slide', min: -24, max: 24, value: 0, unit: 'px', when: S => /whole|words|letters/.test(S.wMode), rand: [-12, 12] },
+      { k: 'travel', type: 'toggle', label: 'slide and wipe follow the travel', value: true, when: S => /whole|words|letters|wipe/.test(S.wMode), adv: true, rand: false,
+        help: 'Moving right, the words come in from the left; moving back, from the right.' },
+      { k: 'wScale', type: 'range', label: 'scale', min: 50, max: 150, value: 100, unit: '%', when: S => /whole|words|letters/.test(S.wMode), rand: [90, 110] },
+      { k: 'wEase', type: 'select', label: 'easing', value: 'box', when: S => !/none|type|scramble/.test(S.wMode), options: [['box', 'same as the box'], ['out', 'ease out'], ['inOut', 'ease in-out'], ['expo', 'expo out'], ['linear', 'linear'], ['spring', 'spring']] },
+      { k: 'onEnter', type: 'toggle', label: 'also when the tip first arrives', value: true, when: S => S.wMode !== 'none', adv: true, rand: false },
+      { k: 'out', type: 'seg', label: 'old words leave', value: 'cut', options: [['cut', 'cut'], ['fade', 'fade'], ['blur', 'blur'], ['slide', 'slide'], ['rise', 'rise']] },
+      { k: 'outDur', type: 'range', label: 'leave duration', min: 40, max: 600, step: 10, value: 160, unit: 'ms', when: S => S.out !== 'cut', rand: [80, 260] },
+      { k: 'outDist', type: 'range', label: 'leave distance', min: 2, max: 32, value: 8, unit: 'px', when: S => S.out === 'slide' || S.out === 'rise', rand: [4, 16] },
+      { k: 'outBlur', type: 'range', label: 'leave blur', min: 1, max: 16, step: .5, value: 4, unit: 'px', when: S => S.out === 'blur', rand: [2, 8] },
+    ]},
+    { name: 'arrive and leave', controls: [
+      { k: 'enterDur', type: 'range', label: 'arrive', min: 0, max: 600, step: 10, value: 200, unit: 'ms', rand: [100, 320] },
+      { k: 'exitDur', type: 'range', label: 'leave', min: 0, max: 600, step: 10, value: 200, unit: 'ms', rand: [80, 240] },
+      { k: 'enterScale', type: 'range', label: 'grow from', min: 40, max: 120, value: 100, unit: '%', rand: [80, 100], help: 'Scales from the point of the arrow, or the middle of the edge facing the button.' },
+      { k: 'enterShift', type: 'range', label: 'rise from the button', min: -16, max: 16, value: 0, unit: 'px', rand: [0, 8] },
+      { k: 'enterBlur', type: 'range', label: 'blur', min: 0, max: 16, step: .5, value: 0, unit: 'px', rand: [0, 6] },
+      { k: 'wait', type: 'range', label: 'wait before the first tip', min: 0, max: 1200, step: 10, value: 300, unit: 'ms', rand: [100, 500] },
+      { k: 'linger', type: 'range', label: 'linger after leaving the bar', min: 0, max: 1000, step: 10, value: 150, unit: 'ms', rand: [0, 300] },
+      { k: 'warm', type: 'range', label: 'warm window', min: 0, max: 2000, step: 50, value: 0, unit: 'ms', rand: [0, 800],
+        help: 'Coming back to the bar within this long after a tip has gone skips the wait.' },
+    ]},
+    { name: 'look', controls: [
+      { k: 'bg', type: 'color', label: 'tip', value: '#161616', rand: false, options: [['#161616', 'ink'], ['#4a4a4a', 'graphite'], ['#ffffff', 'paper'], ['#f5f5f5', 'wash']] },
+      { k: 'fg', type: 'color', label: 'text', value: '#ffffff', rand: false, options: [['#ffffff', 'paper'], ['#161616', 'ink'], ['#6e6e6e', 'grey']] },
+      { k: 'radius', type: 'range', label: 'corner', min: 0, max: 20, value: 8, unit: 'px', rand: [4, 14] },
+      { k: 'padX', type: 'range', label: 'padding across', min: 4, max: 24, value: 10, unit: 'px', rand: [8, 14] },
+      { k: 'padY', type: 'range', label: 'padding down', min: 2, max: 16, value: 6, unit: 'px', rand: [4, 9] },
+      { k: 'font', type: 'range', label: 'text size', min: 10, max: 18, value: 12, unit: 'px', rand: [11, 14] },
+      { k: 'weight', type: 'seg', label: 'weight', value: 400, options: [[400, '400'], [450, '450'], [500, '500'], [600, '600']] },
+      { k: 'track', type: 'range', label: 'tracking', min: -4, max: 8, step: .5, value: 0, fmt: v => (v / 100).toFixed(3) + 'em', adv: true, rand: [-1, 2] },
+      { k: 'maxW', type: 'range', label: 'wrap at', min: 0, max: 360, step: 10, value: 0, fmt: v => v ? v + 'px' : 'one line', adv: true, rand: false,
+        help: 'Above zero, long labels wrap and the box morphs in height too.' },
+      { k: 'shadow', type: 'range', label: 'shadow', min: 0, max: 100, value: 0, unit: '%', rand: [0, 60] },
+      { k: 'border', type: 'toggle', label: 'hairline border', value: false },
+      { k: 'keyStyle', type: 'seg', label: 'shortcut key', value: 'outline', when: S => S.keys, options: [['outline', 'outline'], ['fill', 'filled'], ['plain', 'plain']] },
+      { k: 'speed', type: 'hidden', value: 1, rand: false },
+    ]},
+    { name: 'export', controls: [
+      { type: 'buttons', buttons: [
+        { label: 'Copy CSS', run: api => api.copy(css(api.S), 'css copied') },
+        { label: 'Copy JS', run: api => api.copy(jsOut(api.S), 'js copied') },
+      ]},
+      { type: 'button', label: 'Copy the whole bar', run: api => api.copy(snippet(api.S), 'bar copied') },
+      { type: 'button', label: 'Copy link to this state', run: api => api.link() },
+      { type: 'note', text: 'Any element with data-tip inside a .tm-bar gets the tip; data-key adds its shortcut. Esc hides it, keyboard focus shows it, and reduced motion keeps only a short fade.' },
+    ]},
+  ],
+  draw: () => {},
+  onResize: (W, H) => {
+    if (!art) {
+      art = Kit.h('div', { class: 'art' }); T.board.append(art);
+      art.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') userIn(); });
+      art.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') userOut(); });
+      art.addEventListener('focusin', userIn);
+      art.addEventListener('focusout', () => { if (!art.matches(':hover')) userOut(); });
+      tl = Kit.h('div', { class: 'tl', 'aria-label': 'timeline' });
+      T.panel(tl);
+    }
+    W0 = W; H0 = H; built = '';
+    Object.assign(art.style, { width: W + 'px', height: H + 'px', transform: `scale(${T.view.scale})` });
+    render(T.S);
+  },
+});
+T.on(() => render(T.S));
+</script>
+</body>
+</html>
