@@ -156,6 +156,21 @@
   },
   {
    "g": "tools",
+   "file": "tools/d-frame.html",
+   "title": "D Frame",
+   "date": "2026-12-12",
+   "note": "The D on the About wall as a real object: a slab of black plastic off a sunlit wall, a thin clear coat that sheens only on a tilt, the window's band of sun across its face and a shadow that softens with distance - every depth, light, coat and motion setting exposed, copied straight to the site.",
+   "cap": {
+    "clip": "stage",
+    "state": {
+     "rest": "hold",
+     "holdX": 1,
+     "holdY": -2.5
+    }
+   }
+  },
+  {
+   "g": "tools",
    "file": "tools/paper.html",
    "title": "Paper Pixel",
    "date": "2026-11-17",

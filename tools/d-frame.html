@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<title>D Frame - heyrav tools</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="../favicon-32.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400..600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="kit.css?v=e3611e0004">
+</head>
+<body>
+<div class="tool">
+  <aside class="rail" aria-label="Controls"></aside>
+  <main class="stage"></main>
+</div>
+<script src="kit.js?v=3726093f22"></script>
+<script src="d-frame.js?v=9a6076330a"></script>
+<script>
+/* D Frame - the D on the About wall as an object on a bench: a slab of black
+   plastic standing off a sunlit wall, its face printed with the brand master
+   under a thin clear coat. The preview is d-frame.js itself, so every setting
+   here is what the site runs. Move over the picture to tilt it toward the
+   pointer; let go and it sways on its own. */
+const D = window.DFrame.DEF, DEG = Math.PI / 180;
+const off = document.createElement('canvas');
+let R = null, failed = false, pose = [0, 0], last = 0, settle = 0;
+DFrame.create(off, { photo: 'd-frame-room.webp', face: 'brand/master.svg' })
+  .then(r => { R = r; T.draw(); }).catch(() => { failed = true; T.draw(); });
+
+function box(W, H) {
+  /* square, clear of the dock along the bottom */
+  const pad = Math.min(W, H) < 520 ? 16 : 40, dock = 80;
+  const side = Math.max(120, Math.min(W - 2 * pad, H - pad - dock));
+  return { x: (W - side) / 2, y: pad + (H - pad - dock - side) / 2, side };
+}
+function goalFor(S, t, ptr, W, H) {
+  const MAX = S.tilt * DEG, b = box(W, H);
+  if (ptr && ptr.in) {
+    const u = Math.max(-.5, Math.min(.5, (ptr.x - b.x) / b.side - .5)), v = Math.max(-.5, Math.min(.5, (ptr.y - b.y) / b.side - .5));
+    return [-v * 2 * MAX, u * 2 * MAX];
+  }
+  if (S.rest === 'hold') return [S.holdX * DEG, S.holdY * DEG];
+  return [MAX * .55 * Math.sin(t * .53), MAX * .9 * Math.sin(t * .31 + 1.2)];
+}
+function frame(ctx, W, H, t, S, ptr, exporting) {
+  const b = box(W, H);
+  if (!R) {
+    ctx.fillStyle = '#767676'; ctx.font = '14px Onest, system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(failed ? 'WebGL is not available here.' : 'Loading the wall and the print…', W / 2, H / 2); return;
+  }
+  /* ease toward the goal at the site's own rate, so the follow setting reads here as it will there */
+  const now = performance.now(), dt = Math.min(.05, (now - last) / 1000 || .016); last = now;
+  const g = goalFor(S, t, ptr, W, H), k = exporting ? 1 : 1 - Math.exp(-dt * S.follow);
+  pose[0] += (g[0] - pose[0]) * k; pose[1] += (g[1] - pose[1]) * k;
+  if (!T.clock.on && !exporting && Math.abs(g[0] - pose[0]) + Math.abs(g[1] - pose[1]) > 2e-5) { cancelAnimationFrame(settle); settle = requestAnimationFrame(() => T.draw()); }
+
+  const px = Math.min(2048, Math.round(b.side * Math.max(2, devicePixelRatio || 1)));
+  if (off.width !== px) { off.width = px; off.height = px; }
+  R.draw(S, pose);
+  const r = b.side * .035;
+  ctx.save();
+  ctx.shadowColor = 'rgba(22,22,22,.22)'; ctx.shadowBlur = 48; ctx.shadowOffsetY = 18;
+  ctx.fillStyle = '#161616'; ctx.beginPath(); ctx.roundRect(b.x, b.y, b.side, b.side, r); ctx.fill();
+  ctx.restore();
+  ctx.save(); ctx.beginPath(); ctx.roundRect(b.x, b.y, b.side, b.side, r); ctx.clip();
+  ctx.imageSmoothingQuality = 'high'; ctx.drawImage(off, b.x, b.y, b.side, b.side);
+  ctx.restore();
+}
+
+/* the site reads window.dFrameConfig: only what differs from the engine's defaults */
+function siteSnippet(S) {
+  const out = {};
+  Object.keys(D).forEach(k => { if (S[k] !== D[k]) out[k] = S[k]; });
+  const body = Object.keys(out).length ? JSON.stringify(out, null, 2).replace(/"(\w+)":/g, '$1:') : '{}';
+  return `<script>window.dFrameConfig = ${body};<\/script>\n<script src="assets/d-frame.js" data-mount data-face="assets/about/face.svg" defer><\/script>`;
+}
+
+const T = Kit.tool({
+  slug: 'd-frame', title: 'D Frame',
+  lede: 'The D on the About wall: a slab of black plastic off a sunlit wall, its face printed with the mark under a thin clear coat that sheens only when it tilts. Move over it to tilt it.',
+  presets: {
+    'as on the site': {},
+    'satin': { gloss: .45, sheen: .8, film: .12 },
+    'lacquer': { gloss: 2.2, sheen: 1.35, film: .2 },
+    'oil slick': { film: .95, filmNm: 470, swirl: 1.7, sheen: 1.2 },
+    'deep relief': { standoff: 60, depth: 22, bevel: 10, soft: .55, tilt: 4 },
+    'graphite': { base: '#1e1f22', gloss: .7, film: .2 },
+    'noon': { sun: .9, ambient: .3, stripes: .6 },
+    'overcast': { sun: .2, ambient: .6, stripes: 0, shadow: .6, soft: .8 },
+  },
+  groups: [
+    { name: 'the slab', controls: [
+      { k: 'depth', type: 'range', label: 'thickness', min: 2, max: 30, step: 1, value: D.depth, unit: ' px', help: 'In pixels of the photograph; the D is about 520 wide.' },
+      { k: 'standoff', type: 'range', label: 'off the wall', min: 6, max: 80, step: 1, value: D.standoff, unit: ' px', help: 'Face to wall. Further off, the shadow spreads and the band of sun on the face slides up and left.' },
+      { k: 'bevel', type: 'range', label: 'rounded edge', min: 0, max: 14, step: .5, value: D.bevel, unit: ' px', help: 'The edge that catches the light on the curve.' },
+      { k: 'base', type: 'color', label: 'plastic', value: D.base, options: [['#000000', 'black'], ['#1e1f22', 'graphite'], ['#14181f', 'ink blue'], ['#1d1510', 'smoked brown']] },
+    ]},
+    { name: 'the light', controls: [
+      { k: 'ambient', type: 'range', label: 'room light', min: 0, max: 1, step: .01, value: D.ambient },
+      { k: 'sun', type: 'range', label: 'band of sun', min: 0, max: 1.2, step: .01, value: D.sun, help: 'The window light already crossing the wall, carried onto the face.' },
+      { k: 'stripes', type: 'range', label: 'blinds', min: 0, max: 1, step: .01, value: D.stripes, help: 'How strongly the blinds stripe that band.' },
+      { k: 'ink', type: 'range', label: 'print', min: .4, max: 1.2, step: .01, value: D.ink, adv: true, help: 'Brightness of the printed mark and name.' },
+    ]},
+    { name: 'the coat', controls: [
+      { k: 'sheen', type: 'range', label: 'sheen', min: 0, max: 2, step: .01, value: D.sheen, help: 'At rest the coat shows nothing; this is how bright it gets once it tilts.' },
+      { k: 'gloss', type: 'range', label: 'gloss', min: .3, max: 3, step: .01, value: D.gloss, help: 'Low is satin, a wide soft sheen. High is lacquer, a narrow bright one.' },
+      { k: 'film', type: 'range', label: 'film colour', min: 0, max: 1, step: .01, value: D.film, help: 'The faint shift of colour of a very thin film, like cellophane.' },
+      { k: 'filmNm', type: 'range', label: 'film thickness', min: 200, max: 700, step: 5, value: D.filmNm, unit: ' nm', adv: true, help: 'Sets which colours the film shows.' },
+      { k: 'swirl', type: 'range', label: 'unevenness', min: 0, max: 2, step: .01, value: D.swirl, adv: true, help: 'How unevenly the film was laid: slow swirls of colour.' },
+    ]},
+    { name: 'the shadow', controls: [
+      { k: 'shadow', type: 'range', label: 'strength', min: 0, max: 2, step: .01, value: D.shadow, help: 'The photograph holds the shadow of the slab at rest; this scales how much it changes as the slab moves.' },
+      { k: 'soft', type: 'range', label: 'softness', min: .1, max: 1, step: .01, value: D.soft, help: 'Penumbra per pixel off the wall.' },
+    ]},
+    { name: 'motion', controls: [
+      { k: 'tilt', type: 'range', label: 'tilt', min: 0, max: 8, step: .1, value: D.tilt, unit: '°', help: 'At most, either way. A few degrees is enough to bring the sheen.' },
+      { k: 'follow', type: 'range', label: 'follow', min: 1, max: 20, step: .5, value: D.follow, help: 'How fast it follows the pointer or the scroll: higher is snappier.' },
+      { k: 'desktop', type: 'seg', label: 'on desktop', value: D.desktop, options: [['hover', 'hover'], ['scroll', 'scroll'], ['still', 'still']], rand: false },
+      { k: 'phone', type: 'seg', label: 'on phones', value: D.phone, options: [['scroll', 'scroll'], ['still', 'still']], rand: false },
+      { k: 'rest', type: 'seg', label: 'away from the pointer', value: 'sway', options: [['sway', 'sway'], ['hold', 'hold']], rand: false, keep: true, help: 'Here only: sway slowly, or hold one pose to study it.' },
+      { k: 'holdX', type: 'range', label: 'hold: tip', min: -8, max: 8, step: .1, value: 0, unit: '°', rand: false, keep: true, when: S => S.rest === 'hold' },
+      { k: 'holdY', type: 'range', label: 'hold: turn', min: -8, max: 8, step: .1, value: -2.5, unit: '°', rand: false, keep: true, when: S => S.rest === 'hold' },
+    ]},
+    { name: 'export', controls: [
+      { type: 'button', label: 'Copy for the site', primary: true, run: api => api.copy(siteSnippet(api.S), 'site settings copied') },
+      { type: 'buttons', buttons: [{ label: 'PNG @2x', run: api => api.png(2) }, { label: 'Record 6s', run: api => api.record(6) }] },
+      { type: 'button', label: 'Copy link to this state', run: api => api.link() },
+    ]},
+  ],
+  draw: frame,
+});
+</script>
+</body>
+</html>
