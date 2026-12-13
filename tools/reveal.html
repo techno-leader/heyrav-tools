@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<title>Reveal - heyrav tools</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="../favicon-32.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400..600&family=Martian+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="kit.css?v=e3611e0004">
+<style>
+  @font-face{font-family:"Redaction 35";font-style:italic;font-weight:400;font-display:swap;
+    src:url(https://cdn.jsdelivr.net/fontsource/fonts/redaction-35@latest/latin-400-italic.woff2) format("woff2");}
+</style>
+</head>
+<body>
+<div class="tool">
+  <aside class="rail" aria-label="Controls"></aside>
+  <main class="stage"></main>
+</div>
+<script src="kit.js?v=3726093f22"></script>
+<script src="reveals.js?v=4709d42fbe"></script>
+<script>
+/* Reveal - how one look gives way to the next: the R key's world switch on heyrav.in, as a
+   bench. Two pages in two worlds' colours trade places, back and forth, by any of the
+   reveals, any of them crossed with the glitch, every number open. A click on the page
+   moves where the switch starts. The engine is reveals.js, the same code the site runs. */
+const R = Reveals;
+
+/* the worlds' own colours, light and dark (the design system's registry) */
+const WORLDS = {
+  studio: { name: 'Studio', chips: ['#ffffff', '#161616', '#bbfff0'], l: { paper: '#ffffff', ink: '#161616', mut: '#5c5c5c', accent: '#bbfff0' }, d: { paper: '#111111', ink: '#f2f2f2', mut: '#a8a8a8', accent: '#bbfff0' } },
+  paper:  { name: 'Paper Pixel', chips: ['#ffffff', '#161616', '#7cc35b'], l: { paper: '#fbfaf6', ink: '#161616', mut: '#5c5c5c', accent: '#3f7d2a' }, d: { paper: '#121310', ink: '#f2f2ec', mut: '#a8a89e', accent: '#7cc35b' } },
+  pixel:  { name: 'Pixel', chips: ['#9fd8ff', '#d93a1e', '#ffd23f'], l: { paper: '#a3daff', ink: '#14183d', mut: '#2a3466', accent: '#c73519' }, d: { paper: '#111638', ink: '#f4f1ff', mut: '#a6addf', accent: '#ff6a4a' } },
+  kolam:  { name: 'Kolam', chips: ['#291f1a', '#f2ece1', '#e9b44d'], l: { paper: '#f1ebdf', ink: '#2b241e', mut: '#625649', accent: '#8c3420' }, d: { paper: '#291f1a', ink: '#f2ece1', mut: '#bcad9b', accent: '#e9b44d' } },
+  sunken: { name: 'Sunken', chips: ['#bff3ec', '#0b5e6e', '#031726'], l: { paper: '#dcf5f0', ink: '#03252d', mut: '#224d57', accent: '#08525f' }, d: { paper: '#031726', ink: '#e7f7f6', mut: '#b3d6dc', accent: '#63f2d6' } },
+  aurora: { name: 'Aurora', chips: ['#060a18', '#3be8a8', '#a77bff'], l: { paper: '#eef5f7', ink: '#06202e', mut: '#3d5b6b', accent: '#08805e' }, d: { paper: '#060a18', ink: '#ecf6ff', mut: '#a6bbd0', accent: '#4ff0b0' } },
+};
+const HERO_G = ['oklch(0.62 0.171 150)', 'oklch(0.62 0.301 318)', 'oklch(0.62 0.106 205)']; // the hero word's own fringes
+const WORLD_OPTS = Object.entries(WORLDS).map(([id, w]) => [id, w.name]);
+
+const NOTES = {
+  pulli: 'Kolam\'s dots are laid out from the start, then each opens into a diamond of the lattice until they meet. The site\'s first three switches.',
+  glitch: 'The hero word\'s glitch, page wide: bands tear in and out in steps, the pages jolt apart, fringes and code.',
+  ripple: 'The monochrome hero\'s ripple: crests trail one bright ring, green, cyan and magenta wash through, under a soft edge.',
+  pulse: 'The quiet one: rings in the arriving colours, the page close behind the first. The site, after three.',
+  portal: 'A ragged rift with a dark rim full of glitter.',
+  ink: 'A blot of ink: lobes at their own pace, drops ahead of the edge.',
+  dither: 'Cell by cell, in steps, a wave of the new colours at the front.',
+  weave: 'Woven in, row by row, from either side.',
+  tide: 'Water rises from below, swelling under the start, foam and bubbles.',
+  curtain: 'A curtain of light parts from the start.',
+  circle: 'The plain circle, nothing drawn over it.',
+};
+
+/* one control per setting of each reveal; key p_<reveal>_<setting> */
+const SPEC = {
+  pulli: [['grid', 'dot spacing', 14, 80, 1, 'px'], ['bend', 'wave bend', 0, .4, .01], ['lobes', 'lobes', 1, 9, 1], ['easeIn', 'ease in', 0, 1, .05], ['spread', 'spread', .2, .85, .01], ['open', 'opening', .08, .6, .01], ['dot', 'dot size', .8, 6, .1, 'px']],
+  glitch: [['jolt', 'jolt', 0, 2.5, .05, '×'], ['near', 'tears near the start', 0, .6, .01], ['code', 'code', 0, 2, .1, '×'], ['slivers', 'slivers', 0, 2, .1, '×']],
+  ripple: [['rings', 'crests', 6, 60, 1], ['soft', 'soft edge', .04, .4, .01], ['push', 'push', 0, .05, .001], ['wash', 'colour wash', 0, 2, .05, '×'], ['trail', 'crests die by', .5, 6, .1]],
+  pulse: [['rings', 'rings', 1, 6, 1], ['gap', 'ring gap', 0, .3, .01], ['width', 'ring weight', .5, 8, .1, 'px']],
+  portal: [['rag', 'raggedness', 0, .4, .01], ['fine', 'fine tear', 0, .2, .005], ['glitter', 'glitter', 0, 3, .05, '×'], ['rim', 'dark rim', 0, 1.2, .01]],
+  ink: [['reach', 'reach', 1.1, 2.6, .01, '×'], ['lobes', 'lobes', 0, .4, .01], ['pace', 'uneven pace', 0, 1.2, .01], ['drops', 'drops', 0, 40, 1]],
+  dither: [['cell', 'cell', 4, 48, 1, 'px'], ['steps', 'steps', 3, 40, 1], ['bayer', 'dither', 0, .6, .01]],
+  weave: [['band', 'row height', 8, 120, 1, 'px'], ['span', 'row time', .1, .95, .01]],
+  tide: [['swell', 'swell', 0, 400, 1, 'px'], ['chop', 'chop', 0, 3, .05, '×'], ['bubbles', 'bubbles', 0, 20, 1]],
+  curtain: [['wave', 'wave', 0, 120, 1, 'px'], ['rays', 'rays', 0, 12, 1]],
+  circle: [],
+};
+const pk = (n, k) => `p_${n}_${k}`;
+const settings = (S, n) => { const o = { dur: S.dur }; for (const [k] of SPEC[n]) o[k] = S[pk(n, k)]; return o; };
+const glitchSet = S => S.mix ? { bursts: S.hBursts, jolt: S.hJolt, bands: S.hBands, lag: S.hLag } : false;
+
+/* time curve: progress through a cubic-bezier, the way CSS would ease it */
+function bez([x1, y1, x2, y2]) {
+  const cx = (t, a, b) => 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t;
+  return p => { if (p <= 0 || p >= 1) return p; let lo = 0, hi = 1, t = p; for (let i = 0; i < 24; i++) { t = (lo + hi) / 2; if (cx(t, x1, x2) < p) lo = t; else hi = t; } return cx(t, y1, y2); };
+}
+const CURVES = { linear: [0, 0, 1, 1], slowStart: [.5, 0, .9, .6], slowEnd: [.1, .4, .5, 1], heyrav: [.32, .72, 0, 1] };
+const curveOf = S => S.curve === 'custom' ? S.bez : CURVES[S.curve];
+
+/* ---- the two pages: a heyrav home page in a world's colours ---- */
+const mono = () => getComputedStyle(document.documentElement).getPropertyValue('--mono').trim() || '"Martian Mono", ui-monospace, monospace';
+function toneOf(id, dark) { const w = WORLDS[id], t = w[dark ? 'd' : 'l']; return { chips: w.chips, ink: t.ink, paper: t.paper, accent: t.accent, mut: t.mut }; }
+function keyAt(W, H) { const u = Math.min(W / 1440, H / 900) * 1.25 + .1; return [W / 2, Math.min(H - 60 * u, H * .5 + 250 * u), u]; }
+const pages = {};
+function page(id, dark, W, H, S) {
+  const key = [id, dark, W, H, S.copy].join('|');
+  if (pages[key]) return pages[key];
+  const d = Math.min(2, devicePixelRatio || 1), cv = document.createElement('canvas'); cv.width = Math.round(W * d); cv.height = Math.round(H * d);
+  const c = cv.getContext('2d'); c.scale(d, d);
+  const t = toneOf(id, dark), [kx, ky, u] = keyAt(W, H), word = R.contrast(t.accent, t.paper) >= 3 ? t.accent : t.ink;
+  c.fillStyle = t.paper; c.fillRect(0, 0, W, H);
+  // nav
+  const pad = 32 * u;
+  c.fillStyle = t.ink; c.font = `600 ${26 * u}px Onest, system-ui, sans-serif`; c.textBaseline = 'middle'; c.fillText('R', pad, pad + 6 * u);
+  c.font = `400 ${15 * u}px Onest, system-ui, sans-serif`; c.fillStyle = t.mut; c.textAlign = 'right';
+  c.fillText('Work      About      Resume', W - pad, pad + 6 * u);
+  // the hero
+  c.textAlign = 'center'; c.fillStyle = t.ink;
+  const lines = S.copy.split('\n'), fs = Math.min(76 * u, W / 12), lh = fs * 1.08, top = H * .44 - (lines.length - 1) * lh / 2 - 40 * u;
+  lines.forEach((ln, i) => {
+    const y = top + i * lh, m = /^(.*?)\*(.+)\*(.*)$/.exec(ln);
+    if (!m) { c.font = `500 ${fs}px Onest, system-ui, sans-serif`; c.fillStyle = t.ink; c.fillText(ln, W / 2, y); return; }
+    // a *word* is the serif accent, as on the site
+    const fA = `500 ${fs}px Onest, system-ui, sans-serif`, fB = `italic 400 ${fs * 1.04}px "Redaction 35", Georgia, serif`;
+    c.font = fA; const a = c.measureText(m[1]).width, z = c.measureText(m[3]).width; c.font = fB; const b = c.measureText(m[2]).width;
+    let x = W / 2 - (a + b + z) / 2; c.textAlign = 'left';
+    c.font = fA; c.fillStyle = t.ink; c.fillText(m[1], x, y); x += a;
+    c.font = fB; c.fillStyle = word; c.fillText(m[2], x, y); x += b;
+    c.font = fA; c.fillStyle = t.ink; c.fillText(m[3], x, y); c.textAlign = 'center';
+  });
+  const sub = '2+ years exp. designing for performance marketing · IIT Eng. Grad.';
+  c.font = `400 ${17 * u}px Onest, system-ui, sans-serif`; const sw = c.measureText(sub).width; if (sw > W - 2 * pad) c.font = `400 ${17 * u * (W - 2 * pad) / sw}px Onest, system-ui, sans-serif`; c.fillStyle = t.mut;
+  c.fillText(sub, W / 2, top + lines.length * lh + 6 * u);
+  // the R key
+  const ks = 58 * u, kr = 12 * u;
+  c.fillStyle = t.ink; c.beginPath(); c.roundRect(kx - ks / 2, ky - ks / 2 + 5 * u, ks, ks, kr); c.fill();
+  c.fillStyle = t.paper; c.strokeStyle = t.ink; c.lineWidth = 1.5 * u; c.beginPath(); c.roundRect(kx - ks / 2, ky - ks / 2, ks, ks, kr); c.fill(); c.stroke();
+  c.fillStyle = t.ink; c.font = `600 ${24 * u}px Onest, system-ui, sans-serif`; c.fillText('R', kx, ky + 1);
+  const keys = Object.keys(pages); if (keys.length > 3) delete pages[keys[0]];
+  return (pages[key] = cv);
+}
+
+/* ---- playback ---- */
+let fx = null, fxKey = '', lastT = null, t0 = 0, held = null, scratch = null;
+const HOLD = .7; // seconds each page rests before it gives way
+function origin(S, W, H) {
+  if (S.from === 'key') { const [x, y] = keyAt(W, H); return [x, y]; }
+  if (S.from === 'centre') return [W / 2, H / 2];
+  if (S.from === 'corner') return [W - 40, 40];
+  return [S.ox * W, S.oy * H];
+}
+function scene(S, W, H, toId, fromId, seed) {
+  const dark = S.theme === 'dark', tone = toneOf(toId, dark), [x, y] = origin(S, W, H);
+  const r = Math.max(Math.hypot(x, y), Math.hypot(W - x, y), Math.hypot(x, H - y), Math.hypot(W - x, H - y));
+  return { x, y, r, W, H, tone, g: toId === 'studio' ? HERO_G : [tone.chips[2], tone.accent, tone.chips[1]], under: toneOf(fromId, dark).paper, mono: mono(), rnd: R.rng(seed) };
+}
+const tf = v => { if (!v || v === 'none') return [0, 1]; const m = /translateX\((-?[\d.]+)px\)/.exec(v), s = /scale\((-?[\d.]+)\)/.exec(v); return [m ? +m[1] : 0, s ? +s[1] : 1]; };
+function put(c, img, W, H, [dx, sc]) {
+  if (sc !== 1) { c.translate(W / 2, H / 2); c.scale(sc, sc); c.translate(-W / 2, -H / 2); }
+  c.drawImage(img, dx, 0, W, H);
+}
+
+function draw(ctx, W, H, t, S) {
+  const dur = S.dur / 1000, cyc = HOLD + dur, tt = Math.max(0, t - t0);
+  const n = S.play ? Math.floor(tt / cyc) : 0, local = S.play ? tt - n * cyc : 0;
+  const fwd = n % 2 === 0, toId = fwd ? S.b : S.a, fromId = fwd ? S.a : S.b;
+  let p = S.play ? R.clamp((local - HOLD) / dur) : S.scrub / 100;
+  p = bez(curveOf(S))(p);
+  const seed = S.fresh ? 1 + n * 7919 + Math.floor(t0 * 1000) % 9973 : S.seed;
+  const key = JSON.stringify([n, W, H, S.fx, settings(S, S.fx), glitchSet(S), S.a, S.b, S.theme, S.from, S.ox, S.oy, seed]);
+  if (key !== fxKey) { fx = R.make(S.fx, scene(S, W, H, toId, fromId, seed), settings(S, S.fx), glitchSet(S)); fxKey = key; }
+  const dt = lastT == null ? 1 / 60 : Math.max(0, Math.min(.05, t - lastT)); lastT = t;
+  const dark = S.theme === 'dark', A = page(fromId, dark, W, H, S), B = page(toId, dark, W, H, S);
+  const v = fx.vars ? fx.vars(p) : {};
+  // the leaving page
+  ctx.save(); put(ctx, A, W, H, tf(v['--w-old-t'])); ctx.restore();
+  // the arriving page, through the reveal's clip (and soft edge)
+  if (p > 0) {
+    const d = R.path(fx.clip(p), W, H);
+    if (d) {
+      const soft = fx.soft && fx.soft(p);
+      let src = B;
+      if (soft) {
+        scratch = scratch || document.createElement('canvas');
+        const k = Math.min(2, devicePixelRatio || 1); if (scratch.width !== B.width || scratch.height !== B.height) { scratch.width = B.width; scratch.height = B.height; }
+        const s = scratch.getContext('2d'); s.setTransform(1, 0, 0, 1, 0, 0); s.globalCompositeOperation = 'source-over'; s.clearRect(0, 0, scratch.width, scratch.height); s.drawImage(B, 0, 0);
+        s.scale(k, k); s.globalCompositeOperation = 'destination-in';
+        const [x, y, e, F] = soft, g = s.createRadialGradient(x, y, e, x, y, Math.max(e + 1, F)); g.addColorStop(0, '#000'); g.addColorStop(1, 'rgba(0,0,0,0)');
+        s.fillStyle = g; s.fillRect(0, 0, W, H); src = scratch;
+      }
+      ctx.save(); ctx.clip(new Path2D(d)); put(ctx, src, W, H, tf(v['--w-new-t'])); ctx.restore();
+    }
+  }
+  if (fx.draw && p < 1) { ctx.save(); fx.draw(ctx, p, dt, performance.now()); ctx.restore(); }
+  if (S.mark && S.from === 'point') { const [x, y] = origin(S, W, H); ctx.strokeStyle = 'rgba(127,127,127,.7)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.moveTo(x - 14, y); ctx.lineTo(x + 14, y); ctx.moveTo(x, y - 14); ctx.lineTo(x, y + 14); ctx.stroke(); }
+}
+
+const rangeOf = (n, [k, label, min, max, step, unit]) => ({ k: pk(n, k), type: 'range', label, min, max, step, value: R.params[n][k], unit, when: S => S.fx === n,
+  rand: [min + (max - min) * .15, min + (max - min) * .7] });
+const T = Kit.tool({
+  slug: 'heyrav-reveal', title: 'Reveal',
+  autoplay: { k: 'play', help: 'Plays the switch back and forth between the two pages. Off, the scrubber holds one moment. Space pauses.' },
+  lede: 'How one look gives way to the next - the R key\'s world switch, any reveal, any of them crossed with the glitch, every number open. Click the page to move where it starts.',
+  size: S => S.view,
+  presets: {
+    'First three': { fx: 'pulli', dur: 1500, mix: false, a: 'studio', b: 'kolam', from: 'key' },
+    'After three': { fx: 'pulse', dur: 620, mix: false, a: 'kolam', b: 'sunken', from: 'key' },
+    'Pixel + glitch': { fx: 'dither', dur: 760, mix: true, a: 'studio', b: 'pixel', from: 'key' },
+    'Hero ripple': { fx: 'ripple', dur: 1400, mix: false, a: 'studio', b: 'aurora', from: 'key' },
+    'Glitch': { fx: 'glitch', dur: 760, mix: false, a: 'kolam', b: 'studio', from: 'key' },
+    'Ink': { fx: 'ink', dur: 1150, mix: false, a: 'pixel', b: 'studio', from: 'key' },
+    'Portal': { fx: 'portal', dur: 1400, mix: false, a: 'studio', b: 'aurora', theme: 'dark', from: 'centre' },
+    'Tide + glitch': { fx: 'tide', dur: 1300, mix: true, a: 'studio', b: 'sunken', from: 'key' },
+    'Curtain': { fx: 'curtain', dur: 1400, mix: false, a: 'sunken', b: 'aurora', theme: 'dark', from: 'centre' },
+  },
+  groups: [
+    { name: 'reveal', controls: [
+      { k: 'fx', type: 'select', label: 'reveal', value: 'pulli', options: R.names.map(n => [n, n]) },
+      ...R.names.map(n => ({ type: 'note', text: NOTES[n], when: S => S.fx === n })),
+      { k: 'dur', type: 'range', label: 'duration', min: 200, max: 4000, step: 10, value: 1500, unit: 'ms', rand: [600, 1800], help: 'Each reveal has its own on the site: pulli 1500, glitch 760, ripple 1400, pulse 620.' },
+      { k: 'curve', type: 'select', label: 'time curve', value: 'linear', options: [['linear', 'as drawn'], ['slowStart', 'slow start'], ['slowEnd', 'slow end'], ['heyrav', 'heyrav - the site\'s --ease'], ['custom', 'custom']], help: 'Bends time on top of the reveal\'s own easing. "As drawn" is what the site does.' },
+      { k: 'bez', type: 'custom', value: [0, 0, 1, 1], when: S => S.curve === 'custom', render: api => Kit.bezier(api, { get: curveOf, put: b => { api.S.bez = b; api.set('curve', 'custom'); } }), sync: (S, el) => el._draw(S), rand: false },
+    ]},
+    { name: 'shape', controls: R.names.flatMap(n => SPEC[n].map(s => rangeOf(n, s))).concat([{ type: 'note', text: 'The plain circle has nothing to shape.', when: S => S.fx === 'circle' }]) },
+    { name: 'glitch', controls: [
+      { k: 'mix', type: 'toggle', label: 'cross with the glitch', value: false, help: 'The reveal runs as itself and is hit by short bursts: it stutters back or skips ahead, torn bands of the new page flash in, both pages jolt.' },
+      { k: 'hBursts', type: 'range', label: 'bursts', min: 1, max: 9, step: 1, value: R.params.hybrid.bursts, when: S => S.mix, help: 'A reveal under 800 ms gets one.' },
+      { k: 'hJolt', type: 'range', label: 'shake', min: 0, max: 20, step: .5, value: R.params.hybrid.jolt, unit: 'px', when: S => S.mix },
+      { k: 'hBands', type: 'range', label: 'torn bands', min: 0, max: .6, step: .01, value: R.params.hybrid.bands, when: S => S.mix },
+      { k: 'hLag', type: 'range', label: 'stutter', min: 0, max: .2, step: .005, value: R.params.hybrid.lag, when: S => S.mix },
+    ]},
+    { name: 'pages', controls: [
+      { k: 'a', type: 'select', label: 'from', value: 'studio', options: WORLD_OPTS },
+      { k: 'b', type: 'select', label: 'to', value: 'kolam', options: WORLD_OPTS },
+      { k: 'theme', type: 'seg', label: 'theme', value: 'light', options: ['light', 'dark'] },
+      { k: 'copy', type: 'text', rows: 3, label: 'headline', value: 'Hi, I’m Ravindra.\nI make designs that\n*convert.*', rand: false, help: 'Wrap a word in *stars* for the serif accent.' },
+    ]},
+    { name: 'start', controls: [
+      { k: 'from', type: 'seg', label: 'starts at', value: 'key', options: [['key', 'the R key'], ['centre', 'centre'], ['corner', 'corner'], ['point', 'a click']], help: 'Click anywhere on the page to start it there.' },
+      { k: 'ox', type: 'hidden', value: .5, rand: false }, { k: 'oy', type: 'hidden', value: .5, rand: false },
+      { k: 'mark', type: 'toggle', label: 'mark the point', value: true, when: S => S.from === 'point', rand: false },
+      { k: 'fresh', type: 'toggle', label: 'new every time', value: true, rand: false, help: 'The bends, tears and drops are random each switch, as on the site. Off, one seed holds them still.' },
+      { k: 'seed', type: 'range', label: 'seed', min: 1, max: 9999, step: 1, value: 7, when: S => !S.fresh },
+    ]},
+    { name: 'scrub', controls: [
+      { k: 'scrub', type: 'range', label: 'progress', min: 0, max: 100, step: .5, value: 45, unit: '%', when: S => !S.play, rand: false, keep: true },
+      { type: 'note', text: 'Turn autoplay off to hold one moment and scrub through it.', when: S => S.play },
+    ]},
+    { name: 'look', controls: [
+      { k: 'view', type: 'select', label: 'artboard', value: 'fill', options: [['fill', 'fill the stage'], [[1440, 900], '1440 × 900 desktop'], [[1280, 800], '1280 × 800'], [[390, 844], '390 × 844 phone']], rand: false, keep: true },
+    ]},
+    { name: 'export', controls: [
+      { type: 'button', label: 'Copy settings', primary: true, run: api => { const S = api.S, k = settings(S, S.fx), d = R.params[S.fx], diff = {}; for (const q in k) if (k[q] !== d[q]) diff[q] = k[q];
+        api.copy(JSON.stringify({ reveal: S.fx, settings: diff, glitch: glitchSet(S), curve: S.curve === 'linear' ? null : curveOf(S) }, null, 2), 'settings copied'); } },
+      { type: 'buttons', buttons: [{ label: 'PNG @2x', run: api => api.png(2) }, { label: 'Record 6s', run: api => api.record(6) }] },
+      { type: 'button', label: 'Copy link to this state', run: api => api.link() },
+      { type: 'note', text: 'The settings drop straight into Reveals.make(reveal, scene, settings, glitch) - reveals.js, the engine the site runs.' },
+    ]},
+  ],
+  draw,
+  onPointer(ptr, kind, S) {
+    if (kind !== 'down') return;
+    T.set('ox', +(ptr.x / T.view.W).toFixed(3)); T.set('oy', +(ptr.y / T.view.H).toFixed(3)); T.set('from', 'point'); T.commit('from');
+    t0 = T.clock.t; fxKey = '';
+  },
+});
+/* the duration follows the reveal picked, unless it was moved by hand */
+let lastFx = T.S.fx;
+T.on(k => { if (k === 'fx' && T.S.fx !== lastFx) { lastFx = T.S.fx; T.set('dur', R.params[T.S.fx].dur); } if (k === 'copy' || k === 'theme') for (const q in pages) delete pages[q]; if (k !== 'scrub') { t0 = T.clock.t; fxKey = ''; } T.draw(); });
+document.fonts.ready.then(() => { for (const q in pages) delete pages[q]; T.draw(); });
+</script>
+</body>
+</html>

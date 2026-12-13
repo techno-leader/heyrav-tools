@@ -122,6 +122,25 @@
   },
   {
    "g": "tools",
+   "file": "tools/reveal.html",
+   "title": "Reveal",
+   "date": "2026-12-13",
+   "note": "How one look gives way to the next - the R key's world switch as a bench: pulli, glitch, ripple, pulse, portal, ink, dither, weave, tide, curtain, any of them crossed with the glitch, every number open. Click to move where it starts.",
+   "cap": {
+    "clip": "stage",
+    "wait": 1500,
+    "state": {
+     "play": false,
+     "fresh": false,
+     "scrub": 52,
+     "fx": "pulli",
+     "mix": true,
+     "b": "kolam"
+    }
+   }
+  },
+  {
+   "g": "tools",
    "file": "tools/light.html",
    "title": "Window Light",
    "date": "2026-11-15",
